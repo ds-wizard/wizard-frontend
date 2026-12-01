@@ -201,7 +201,7 @@ update cfg appState msg model =
                     ( model, Navigation.load authorization.url )
 
                 ( Ok _, Nothing ) ->
-                    -- The dialog was closed meanwhile: the submission is cancelled.
+                    -- The dialog was closed meanwhile: the submission is canceled.
                     ( model, Cmd.none )
 
                 ( Err error, _ ) ->

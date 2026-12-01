@@ -57,10 +57,10 @@ import Common.Pages.Settings.RoleDetail as RoleDetail
 import Common.Pages.Settings.Roles as Roles
 import Common.Pages.Settings.Routes as SettingsRoutes exposing (LocalesPage(..), Route(..))
 import Common.Pages.Settings.Submission as Submission
-import Common.Pages.Settings.Zenodo as Zenodo
 import Common.Pages.Settings.Support as Support
 import Common.Pages.Settings.Usage as Usage
 import Common.Pages.Settings.Users as Users
+import Common.Pages.Settings.Zenodo as Zenodo
 import Common.Routes as Routes
 import Gettext exposing (gettext)
 import Html exposing (Html)

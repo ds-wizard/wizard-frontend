@@ -59,12 +59,12 @@ module Common.Data.Feature exposing
     , projectCreateFromTemplate
     , projectCreateMigration
     , projectDelete
-    , projectSubmit
     , projectDocumentsView
     , projectFiles
     , projectMetrics
     , projectPreview
     , projectSettings
+    , projectSubmit
     , projectTagging
     , projectTemplatesCreate
     , projectTodos
@@ -86,8 +86,8 @@ module Common.Data.Feature exposing
     , userEditConnectedAccounts
     , userEditLanguage
     , userEditPlugins
-    , userEditSubmissionSettings
     , userEditSubmissionAccounts
+    , userEditSubmissionSettings
     , userEditTours
     , userGroupEdit
     , userGroupsCreate

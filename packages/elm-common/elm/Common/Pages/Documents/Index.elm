@@ -442,7 +442,6 @@ listingItem appState document =
                     , Badge.toHtml (Badge.neutral (Version.toString document.documentTemplate.version))
                     ]
                 )
-
     in
     { row
         | icon = Just (ItemIcon.toHtml (UserAvatar.item document.name Nothing))

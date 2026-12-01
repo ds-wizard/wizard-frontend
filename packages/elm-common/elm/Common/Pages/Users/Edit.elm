@@ -30,8 +30,8 @@ import Common.Pages.Users.Edit.Password as Password
 import Common.Pages.Users.Edit.PluginSettings as PluginSettings
 import Common.Pages.Users.Edit.Profile as Profile
 import Common.Pages.Users.Edit.Routes as UserEditRoute exposing (UserEditRoute)
-import Common.Pages.Users.Edit.SubmissionSettings as SubmissionSettings
 import Common.Pages.Users.Edit.SubmissionAccounts as SubmissionAccounts
+import Common.Pages.Users.Edit.SubmissionSettings as SubmissionSettings
 import Common.Pages.Users.Edit.Tours as Tours
 import Common.Routes as Routes
 import Common.Utils.RequestHelpers as RequestHelpers
