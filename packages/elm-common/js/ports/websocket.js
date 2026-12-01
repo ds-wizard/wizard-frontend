@@ -192,12 +192,17 @@ module.exports = function (app) {
         delete pongSeen[key]
     }
 
-    // A message for a socket that is not open is not kept: the page keeps what
-    // it has not seen acknowledged and sends it again once the socket opens.
-    function wsSend([key, message]) {
+    // The messages come as a list, sent in its order: the commands of one
+    // Cmd.batch reach the ports last first, so the page sends what must go in
+    // order in one call. A message for a socket that is not open is not kept:
+    // the page keeps what it has not seen acknowledged and sends it again once
+    // the socket opens.
+    function wsSend([key, messages]) {
         const websocket = websockets[key]
         if (websocket && websocket.readyState === OPEN) {
-            websocket.send(JSON.stringify(message))
+            for (const message of messages) {
+                websocket.send(JSON.stringify(message))
+            }
         }
     }
 

@@ -779,7 +779,7 @@ update cfg appState msg model =
                     ( outbox, resend ) =
                         Outbox.tick now model.outbox
                 in
-                plain ( { model | outbox = outbox }, Cmd.batch (List.map (sendMessage model) resend) )
+                plain ( { model | outbox = outbox }, sendMessages model resend )
 
         SaveNow ->
             let
@@ -788,7 +788,7 @@ update cfg appState msg model =
             in
             plain
                 ( { model | outbox = outbox }
-                , Cmd.batch (WebSocket.open appState model.websocket :: List.map (sendMessage model) resend)
+                , Cmd.batch [ WebSocket.open appState model.websocket, sendMessages model resend ]
                 )
 
         CaughtUp result ->
@@ -1612,7 +1612,15 @@ addSaving message model =
 
 sendMessage : Model -> ClientKnowledgeModelEditorMessage -> Cmd msg
 sendMessage model message =
-    WebSocket.send model.websocket (ClientKnowledgeModelEditorMessage.encode message)
+    sendMessages model [ message ]
+
+
+{-| Messages sent again go in one command, oldest first (`WebSocket.sendAll`):
+an event sent before the one it builds on is refused.
+-}
+sendMessages : Model -> List ClientKnowledgeModelEditorMessage -> Cmd msg
+sendMessages model messages =
+    WebSocket.sendAll model.websocket (List.map ClientKnowledgeModelEditorMessage.encode messages)
 
 
 {-| The uuid the message's echo, or an error about it, carries.
@@ -1701,7 +1709,7 @@ handleWebSocketMsg appState websocketMsg model =
                     else
                         ( withOutbox, Cmd.none )
             in
-            ( catchingUpModel, Cmd.batch (catchUpCmd :: List.map (sendMessage model) resend) )
+            ( catchingUpModel, Cmd.batch [ catchUpCmd, sendMessages model resend ] )
     in
     case WebSocket.receive (WebSocketServerAction.decoder ServerKnowledgeModelEditorMessage.decoder) websocketMsg model.websocket of
         WebSocket.Message (WebSocketServerAction.Success message) ->

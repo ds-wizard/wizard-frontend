@@ -8,6 +8,7 @@ port module Common.Api.WebSocket exposing
     , open
     , receive
     , send
+    , sendAll
     , withHeartbeat
     )
 
@@ -143,8 +144,21 @@ receive messageDecoder value (WebSocket { path }) =
 
 
 send : WebSocket -> E.Value -> Cmd msg
-send (WebSocket { path }) value =
-    wsSend ( path, value )
+send websocket value =
+    sendAll websocket [ value ]
+
+
+{-| Messages that go in this order. Each `send` in a `Cmd.batch` is a port
+command of its own, and the runtime gives a batch's port commands to the ports
+last first: messages whose order matters go here, in one command.
+-}
+sendAll : WebSocket -> List E.Value -> Cmd msg
+sendAll (WebSocket { path }) values =
+    if List.isEmpty values then
+        Cmd.none
+
+    else
+        wsSend ( path, values )
 
 
 listen : (E.Value -> msg) -> Sub msg
@@ -158,7 +172,7 @@ port wsOpen : E.Value -> Cmd msg
 port wsClose : String -> Cmd msg
 
 
-port wsSend : ( String, E.Value ) -> Cmd msg
+port wsSend : ( String, List E.Value ) -> Cmd msg
 
 
 port wsMessage : (E.Value -> msg) -> Sub msg

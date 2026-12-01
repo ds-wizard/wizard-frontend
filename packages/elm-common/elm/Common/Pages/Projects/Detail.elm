@@ -445,7 +445,15 @@ updateQuestionnaire cfg appState questionnaireMsg model =
 
 sendEvent : Model -> ProjectEvent -> Cmd msg
 sendEvent model event =
-    WebSocket.send model.websocket (ClientProjectMessage.encode (ClientProjectMessage.SetContent event))
+    sendEvents model [ event ]
+
+
+{-| Events sent again go in one command, oldest first (`WebSocket.sendAll`): a
+reply sent after a newer one of the same question would overwrite it.
+-}
+sendEvents : Model -> List ProjectEvent -> Cmd msg
+sendEvents model events =
+    WebSocket.sendAll model.websocket (List.map (ClientProjectMessage.encode << ClientProjectMessage.SetContent) events)
 
 
 {-| The event has been sent: it waits in the outbox for its echo. A reply that
@@ -641,7 +649,7 @@ updatePage cfg appState msg model =
                     ( outbox, resend ) =
                         Outbox.tick now model.outbox
                 in
-                ( { model | outbox = outbox }, Cmd.batch (List.map (sendEvent model) resend) )
+                ( { model | outbox = outbox }, sendEvents model resend )
 
         SaveNow ->
             let
@@ -649,7 +657,7 @@ updatePage cfg appState msg model =
                     Outbox.retry model.outbox
             in
             ( { model | outbox = outbox }
-            , Cmd.batch (WebSocket.open appState model.websocket :: List.map (sendEvent model) resend)
+            , Cmd.batch [ WebSocket.open appState model.websocket, sendEvents model resend ]
             )
 
         CatchUpCompleted result ->
@@ -1018,7 +1026,7 @@ handleWebSocketMsg cfg appState websocketMsg model =
                     else
                         ( withOutbox, Cmd.none )
             in
-            ( caughtUp, Cmd.batch (catchUpCmd :: List.map (sendEvent model) resend) )
+            ( caughtUp, Cmd.batch [ catchUpCmd, sendEvents model resend ] )
     in
     case WebSocket.receive (WebSocketServerAction.decoder ServerProjectMessage.decoder) websocketMsg model.websocket of
         WebSocket.Message serverAction ->

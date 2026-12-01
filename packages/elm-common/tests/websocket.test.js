@@ -118,12 +118,14 @@ checks.push(['the old socket is not reused', sockets.length === 2])
 
 // A message for a socket that is down is not kept: the page sends it again.
 last().drop(1006)
-subscriptions.wsSend([key, {type: 'SetContent'}])
+subscriptions.wsSend([key, [{type: 'SetContent'}]])
 advance(1000)
 open(true)
 checks.push(['a message sent while the socket is down is not sent later by the port', !last().sent.some((m) => m.includes('SetContent'))])
-subscriptions.wsSend([key, {type: 'SetContent'}])
+subscriptions.wsSend([key, [{type: 'SetContent'}]])
 checks.push(['a message for an open socket is sent', last().sent.some((m) => m.includes('SetContent'))])
+subscriptions.wsSend([key, [{type: 'SetContent', n: 1}, {type: 'SetContent', n: 2}, {type: 'SetContent', n: 3}]])
+checks.push(['messages sent together go in their order', last().sent.filter((m) => m.includes('"n"')).map((m) => JSON.parse(m).n).join() === '1,2,3'])
 
 // A server that never answers a ping is pinged and nothing more.
 advance(30000)
