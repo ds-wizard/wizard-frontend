@@ -50,10 +50,10 @@
         },
         "indirect": {
             "elm/bytes": "1.0.8",
-            "elm/virtual-dom": "1.0.5",
+            "elm/virtual-dom": "1.0.6",
             "elm-community/basics-extra": "4.1.0",
             "fredcy/elm-parseint": "2.0.1",
-            "justinmimbs/date": "4.0.1",
+            "justinmimbs/date": "4.1.0",
             "rtfeldman/elm-hex": "1.0.0",
             "zwilias/elm-utf-tools": "2.0.1"
         }

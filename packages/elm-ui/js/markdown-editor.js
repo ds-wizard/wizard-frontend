@@ -24,6 +24,7 @@ const { Markdown } = require('@tiptap/markdown')
 const { Link } = require('@tiptap/extension-link')
 const { Image } = require('@tiptap/extension-image')
 const { Paragraph } = require('@tiptap/extension-paragraph')
+const { Heading } = require('@tiptap/extension-heading')
 
 // Images in markdown are inline content, as they are where the markdown is
 // rendered: several on one line are one paragraph and sit side by side. As
@@ -42,10 +43,21 @@ const ImageParagraph = Paragraph.extend({
     }
 })
 
+// The toolbar offers two levels of heading, but the markdown may hold any of
+// the six. The heading normally reads a level it does not offer as a plain
+// paragraph, so editing a description would drop its other headings; here a
+// heading stays the heading it was, and is written back as it was.
+const AnyLevelHeading = Heading.extend({
+    parseMarkdown(token, helpers) {
+        return helpers.createNode('heading', { level: token.depth || 1 }, helpers.parseInline(token.tokens || []))
+    }
+})
+
 // The editor's extensions, for the editor and for the tests that read and
 // write markdown with them.
 const extensions = () => [
-    StarterKit.configure({ heading: { levels: [2, 3] }, link: false, paragraph: false }),
+    StarterKit.configure({ heading: false, link: false, paragraph: false }),
+    AnyLevelHeading.configure({ levels: [2, 3] }),
     ImageParagraph,
     Link.configure({ openOnClick: false }),
     Image.configure({ inline: true }),

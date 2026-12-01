@@ -1,0 +1,1 @@
+https://github.com/lydell/virtual-dom/commit/e70bb21e32d13806fc833273d4b126dafb0f2610

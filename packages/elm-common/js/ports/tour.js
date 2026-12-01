@@ -61,8 +61,9 @@ module.exports = function (app) {
                     const describedBy = [popover.description.id, popover.progress.id].filter(Boolean).join(' ')
                     popover.wrapper.setAttribute('aria-describedby', describedBy)
 
-                    // driver.js focuses the first focusable element after this
-                    // hook returns — the close button. Next is the one to press.
+                    // Next is the one to press. driver.js focuses it itself
+                    // after this hook returns; this keeps it so whatever it
+                    // picks.
                     window.requestAnimationFrame(() => popover.nextButton.focus())
                 },
                 onDestroyStarted: () => {

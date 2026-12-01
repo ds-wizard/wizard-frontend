@@ -30,7 +30,7 @@ import VirtualDom exposing (toHandlerInt)
 // grep --invert-match void src/Elm/Kernel/VirtualDom.js | grep --only --extended-regexp '_{2}[0-9a-z]\w+' | awk '!visited[$0]++' >b.txt
 // # Keep only the double underscore tokens from the reference commit that still exist.
 // grep --fixed-strings --line-regexp --file=b.txt a.txt
-void { __2_TEXT: null, __text: null, __descendantsCount: null, __2_NODE: null, __tag: null, __facts: null, __kids: null, __namespace: null, __2_KEYED_NODE: null, __2_CUSTOM: null, __model: null, __render: null, __diff: null, __2_TAGGER: null, __tagger: null, __node: null, __2_THUNK: null, __refs: null, __thunk: null, __1_EVENT: null, __key: null, __value: null, __1_STYLE: null, __1_PROP: null, __1_ATTR: null, __1_ATTR_NS: null, __handler: null, __eventNode: null };
+// __2_TEXT __text __descendantsCount __2_NODE __tag __facts __kids __namespace __2_KEYED_NODE __2_CUSTOM __model __render __diff __2_TAGGER __tagger __node __2_THUNK __refs __thunk __1_EVENT __key __value __1_STYLE __1_PROP __1_ATTR __1_ATTR_NS __handler __eventNode
 
 
 
@@ -67,17 +67,38 @@ function _VirtualDom_insertAfter(parent, child, reference)
 
 function _VirtualDom_moveBefore_(parent, child, reference)
 {
-	if (!(child.parentNode === parent && child.nextSibling === reference))
+	if (child.parentNode === parent)
 	{
-		parent.moveBefore(child, reference);
+		if (child.nextSibling !== reference)
+		{
+			parent.moveBefore(child, reference);
+		}
+	}
+	else
+	{
+		// An extension might have removed `child`, or moved it to another parent.
+		// In such cases, `moveBefore` would throw an error.
+		// We also end up here for nodes that aren’t in the DOM yet, such as
+		// new text nodes when handling translated elements in `_VirtualDom_diffNodes`.
+		parent.insertBefore(child, reference);
 	}
 }
 
 function _VirtualDom_moveAfter_(parent, child, reference)
 {
-	if (!(child.parentNode === parent && child.previousSibling === reference))
+	if (child.parentNode === parent)
 	{
-		parent.moveBefore(child, reference === null ? parent.firstChild : reference.nextSibling);
+		if (child.previousSibling !== reference)
+		{
+			parent.moveBefore(child, reference === null ? parent.firstChild : reference.nextSibling);
+		}
+	}
+	else
+	{
+		// An extension might have removed `child`, or moved it to another parent.
+		// In such cases, `moveBefore` would throw an error.
+		// We also end up here for nodes that aren’t in the DOM yet (see `_VirtualDom_moveBefore_`).
+		parent.insertBefore(child, reference === null ? parent.firstChild : reference.nextSibling);
 	}
 }
 
@@ -97,7 +118,13 @@ function _VirtualDom_remove(domNode)
 	if (parentNode)
 	{
 		parentNode.removeChild(domNode);
+		// If the DOM node is a text node and its text has changed, it was translated.
+		// But I haven’t been able to come up with a case where detecting this while
+		// removing a text node is useful, so we don’t bother checking for it.
+		return false;
 	}
+	// The DOM node has been removed: If it is a text node, it was translated.
+	return domNode.nodeType === 3;
 }
 
 // A `tNode`, or “tree node”, is a tree structure that contains DOM nodes. The
@@ -110,8 +137,80 @@ function _VirtualDom_createTNode(domNode)
 {
 	return {
 		__domNode: domNode,
-		__children: Object.create(null)
+		__children: Object.create(null),
+		// See `_VirtualDom_updateThunkEventNode`.
+		__thunkEventNode: undefined
 	};
+}
+
+// Lazy nodes can avoid diffing the entire vdom trees if the inputs are unchanged.
+// But one catch is `Html.map`. It provides a mapping function that the event
+// listeners inside the lazy nodes need. `Html.map` wraps the `eventNode` function
+// in a lambda also calling the mapping function. When we reach a lazy node,
+// `eventNode` might be a function wrapped by `Html.map` multiple times. If only
+// we could mutate the `eventNode` function given to us last render (that the
+// elements with event listeners use) … turns out we can! And it’s the same trick
+// as `_VirtualDom_makeCallback` uses: Create a function that just calls another
+// function at a mutable property. Then we can mutate that property here.
+// This mutable function is called a “thunk `eventNode`”.
+//
+// Where to store the thunk `eventNode`, though? The first thought might be to
+// store it on the virtual node. But it can be used in multiple spots in the
+// tree, which all have different `Html.map` parents. The solution is to store
+// it on the `tNode`, since it corresponds to one single spot in the tree.
+// There’s just one wrinkle: We don’t create a `tNode` for every virtual node.
+// Only for the ones that result in a DOM element. Lazy nodes and `Html.map`
+// don’t. That means that for `lazy > map > lazy` we’re still at the same `tNode`
+// when we come to the second lazy node. Both lazy nodes want to store their
+// thunk `eventNode` in the same spot. We could use an array. But then we have
+// to allocate an array for every `tNode`, even though nested lazy nodes in this
+// way is uncommon. Instead, we pass down the outer thunk `eventNode` until we
+// reach an element node. So in `lazy > map > lazy`, the second lazy gets the
+// thunk `eventNode` from the first lazy, and stores its own thunk `eventNode`
+// on the first one’s `.__thunkEventNode`. It’s like a little linked list,
+// optimized for the common case of having just one lazy node per `tNode`.
+// When _calling_ the thunk `eventNode`s we don’t care about `.__thunkEventNode`
+// – that’s just a hacky way of storing them, so we can mutate them when diffing.
+function _VirtualDom_updateThunkEventNode(tNode, outerThunkEventNode, eventNode)
+{
+	var parent = outerThunkEventNode || tNode;
+	var existingThunkEventNode = parent.__thunkEventNode;
+	if (existingThunkEventNode)
+	{
+		existingThunkEventNode.__eventNode = eventNode;
+		return existingThunkEventNode;
+	}
+	return parent.__thunkEventNode = _VirtualDom_createThunkEventNode(eventNode);
+}
+
+// Called when reaching the node that results in a DOM element for `tNode`
+// (after any lazy node and `Html.map`). Thunk `eventNode`s beyond
+// `outerThunkEventNode` belong to deeper lazy nodes that are now gone.
+// Forget them, since their `.__eventNode` can hold on to stuff preventing
+// garbage collection.
+function _VirtualDom_forgetThunkEventNodes(tNode, outerThunkEventNode)
+{
+	var parent = outerThunkEventNode || tNode;
+	parent.__thunkEventNode = undefined;
+}
+
+// Similar to `_VirtualDom_makeCallback`, this creates a function
+// “which can be mutated”: All it does is call another function
+// on a mutable property, allowing us to swap out the actual
+// function later.
+function _VirtualDom_createThunkEventNode(eventNode)
+{
+	function thunkEventNode(msg, isSync)
+	{
+		return thunkEventNode.__eventNode(msg, isSync);
+	}
+
+	thunkEventNode.__eventNode = eventNode;
+
+	// See `_VirtualDom_updateThunkEventNode`:
+	thunkEventNode.__thunkEventNode = undefined;
+
+	return thunkEventNode;
 }
 
 var _VirtualDom_init = F4(function(virtualNode, flagDecoder, debugMetadata, args)
@@ -126,7 +225,7 @@ var _VirtualDom_init = F4(function(virtualNode, flagDecoder, debugMetadata, args
 	//*/
 
 	node.parentNode.replaceChild(
-		_VirtualDom_render(virtualNode, function() {}, _VirtualDom_createTNode(undefined)),
+		_VirtualDom_render(virtualNode, function() {}, _VirtualDom_createTNode(undefined), undefined),
 		node
 	);
 
@@ -169,7 +268,8 @@ var _VirtualDom_nodeNS = F2(function(namespace, tag)
 			// Unused, only exists for backwards compatibility with:
 			// https://github.com/elm-explorations/test/blob/9669a27d84fc29175364c7a60d5d700771a2801e/src/Test/Html/Internal/ElmHtml/InternalTypes.elm#L279
 			// https://github.com/dillonkearns/elm-pages/blob/fa1d0347016e20917b412de5c3657c2e6e095087/src/Test/Html/Internal/ElmHtml/InternalTypes.elm#L281
-			__descendantsCount: 0
+			__descendantsCount: 0,
+			__hasProps: __3_UNSET
 		};
 	});
 });
@@ -214,7 +314,8 @@ var _VirtualDom_keyedNodeNS = F2(function(namespace, tag)
 			// https://github.com/dillonkearns/elm-pages/blob/fa1d0347016e20917b412de5c3657c2e6e095087/generator/src/build.js#L675
 			__kidsMap: kidsMap,
 			__namespace: namespace,
-			__descendantsCount: 0 // See _VirtualDom_nodeNS.
+			__descendantsCount: 0, // See _VirtualDom_nodeNS.
+			__hasProps: __3_UNSET
 		};
 	});
 });
@@ -234,7 +335,8 @@ function _VirtualDom_custom(factList, model, render, diff)
 		__facts: _VirtualDom_organizeFacts(factList),
 		__model: model,
 		__render: render,
-		__diff: diff
+		__diff: diff,
+		__hasProps: __3_UNSET
 	};
 }
 
@@ -386,10 +488,10 @@ var _VirtualDom_attributeNS = F3(function(namespace, key, value)
 // js_html ones are so weird that I prefer to see them near each other.
 
 
-var _VirtualDom_RE_script = /^script$/i;
+var _VirtualDom_RE_script = /(^|:)script$/i;
 var _VirtualDom_RE_on_formAction = /^(on|formAction$)/i;
-var _VirtualDom_RE_js = /^\s*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i;
-var _VirtualDom_RE_js_html = /^\s*(j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:|d\s*a\s*t\s*a\s*:\s*t\s*e\s*x\s*t\s*\/\s*h\s*t\s*m\s*l\s*(,|;))/i;
+var _VirtualDom_RE_js = /^[\0-\x20\s]*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i;
+var _VirtualDom_RE_js_html = /^[\0-\x20\s]*(j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:|d\s*a\s*t\s*a\s*:\s*t\s*e\s*x\s*t\s*\/\s*h\s*t\s*m\s*l\s*(,|;))/i;
 
 
 function _VirtualDom_noScript(tag)
@@ -404,7 +506,7 @@ function _VirtualDom_noOnOrFormAction(key)
 
 function _VirtualDom_noInnerHtmlOrFormAction(key)
 {
-	return key == 'innerHTML' || key == 'outerHTML' || key == 'formAction' ? 'data-' + key : key;
+	return key == 'innerHTML' || key == 'outerHTML' || key == 'formAction' || key == '\x5F_proto_\x5F' ? 'data-' + key : key;
 }
 
 function _VirtualDom_noJavaScriptUri(value)
@@ -553,18 +655,19 @@ function _VirtualDom_addClass(object, key, newClass)
 // RENDER
 
 
-function _VirtualDom_render(vNode, eventNode, tNode)
+function _VirtualDom_render(vNode, eventNode, tNode, outerThunkEventNode)
 {
 	var tag = vNode.$;
 
 	if (tag === __2_THUNK)
 	{
-		return _VirtualDom_render(vNode.__node || (vNode.__node = vNode.__thunk()), eventNode, tNode);
+		var thunkEventNode = _VirtualDom_updateThunkEventNode(tNode, outerThunkEventNode, eventNode);
+		return _VirtualDom_render(vNode.__node || (vNode.__node = vNode.__thunk()), thunkEventNode, tNode, thunkEventNode);
 	}
 
 	if (tag === __2_TAGGER)
 	{
-		return _VirtualDom_render(vNode.__node, function (msg, isSync) { return eventNode(vNode.__tagger(msg), isSync) }, tNode);
+		return _VirtualDom_render(vNode.__node, function (msg, isSync) { return eventNode(vNode.__tagger(msg), isSync) }, tNode, outerThunkEventNode);
 	}
 
 	if (tag === __2_TEXT)
@@ -600,7 +703,7 @@ function _VirtualDom_render(vNode, eventNode, tNode)
 		for (var kids = vNode.__kids, i = 0; i < kids.length; i++)
 		{
 			var childTNode = _VirtualDom_createTNode(undefined);
-			var childDomNode = _VirtualDom_render(kids[i], eventNode, childTNode);
+			var childDomNode = _VirtualDom_render(kids[i], eventNode, childTNode, undefined);
 			tNode.__children[i] = childTNode;
 			_VirtualDom_appendChild(domNode, childDomNode);
 		}
@@ -611,7 +714,7 @@ function _VirtualDom_render(vNode, eventNode, tNode)
 		{
 			var kid = kids[i];
 			var childTNode = _VirtualDom_createTNode(undefined);
-			var childDomNode = _VirtualDom_render(kid.b, eventNode, childTNode);
+			var childDomNode = _VirtualDom_render(kid.b, eventNode, childTNode, undefined);
 			tNode.__children[kid.a] = childTNode;
 			_VirtualDom_appendChild(domNode, childDomNode);
 		}
@@ -625,18 +728,13 @@ function _VirtualDom_render(vNode, eventNode, tNode)
 // Like `_VirtualDom_render`, but:
 // - Assumes that we have already gone through diffing.
 // - Only re-renders text nodes.
-function _VirtualDom_renderTranslated(vNode, eventNode, tNode)
+function _VirtualDom_renderTranslated(vNode, tNode)
 {
 	var tag = vNode.$;
 
-	if (tag === __2_THUNK)
+	if (tag === __2_THUNK || tag === __2_TAGGER)
 	{
-		return _VirtualDom_renderTranslated(vNode.__node, eventNode, tNode);
-	}
-
-	if (tag === __2_TAGGER)
-	{
-		return _VirtualDom_renderTranslated(vNode.__node, function (msg, isSync) { return eventNode(vNode.__tagger(msg), isSync) }, tNode);
+		return _VirtualDom_renderTranslated(vNode.__node, tNode);
 	}
 
 	if (tag === __2_TEXT)
@@ -777,8 +875,11 @@ function _VirtualDom_removeStyles(domNode, prevStyles, styles)
 
 // APPLY PROPS
 
+// Returns whether there were any properties.
 function _VirtualDom_applyProps(domNode, props)
 {
+	var hasProps = false;
+
 	for (var key in props)
 	{
 		// See `_VirtualDom_applyFacts` and `_VirtualDom_markerProperty` for why we need to filter these.
@@ -787,6 +888,7 @@ function _VirtualDom_applyProps(domNode, props)
 			continue;
 		}
 
+		hasProps = true;
 		var value = props[key];
 		// `value`, `checked`, `selected` and `selectedIndex` can all change via
 		// user interactions, so for those it’s important to compare to the
@@ -801,6 +903,8 @@ function _VirtualDom_applyProps(domNode, props)
 			domNode[key] = value;
 		}
 	}
+
+	return hasProps;
 }
 
 
@@ -884,7 +988,7 @@ function _VirtualDom_applyAttrsNS(domNode, prevNsAttrs, nsAttrs)
 		}
 		else if (previous.__namespace !== namespace)
 		{
-			domNode.removeAttributeNS(previous.__namespace, key);
+			_VirtualDom_removeAttributeNS(domNode, previous.__namespace, key);
 			domNode.setAttributeNS(namespace, key, value);
 		}
 		else if (previous.__value !== value)
@@ -901,9 +1005,17 @@ function _VirtualDom_removeAttrsNS(domNode, prevNsAttrs, nsAttrs)
 	{
 		if (!(key in nsAttrs))
 		{
-			domNode.removeAttributeNS(prevNsAttrs[key].__namespace, key);
+			_VirtualDom_removeAttributeNS(domNode, prevNsAttrs[key].__namespace, key);
 		}
 	}
+}
+
+
+// `setAttributeNS` takes a qualified name (like `xlink:href`), but
+// `removeAttributeNS` takes a local name (like `href`).
+function _VirtualDom_removeAttributeNS(domNode, namespace, key)
+{
+	domNode.removeAttributeNS(namespace, key.slice(key.indexOf(':') + 1));
 }
 
 
@@ -919,13 +1031,6 @@ function _VirtualDom_applyEvents(domNode, eventNode, events)
 	{
 		var newHandler = events[key];
 		var oldCallback = allCallbacks[key];
-
-		if (!newHandler)
-		{
-			domNode.removeEventListener(key, oldCallback);
-			delete allCallbacks[key];
-			continue;
-		}
 
 		if (oldCallback)
 		{
@@ -1040,12 +1145,12 @@ function _VirtualDom_diff(_x, y)
 	return y;
 }
 
-function _VirtualDom_diffHelp(x, y, eventNode, tNode)
+function _VirtualDom_diffHelp(x, y, eventNode, tNode, outerThunkEventNode)
 {
 	if (x === y)
 	{
 		return {
-			__domNode: _VirtualDom_quickVisit(x, y, eventNode, tNode),
+			__domNode: _VirtualDom_applyPropsAndEventsDeep(y, eventNode, tNode, outerThunkEventNode),
 			__translated: false,
 			__reinsert: false
 		};
@@ -1063,7 +1168,7 @@ function _VirtualDom_diffHelp(x, y, eventNode, tNode)
 
 	if (y.$ === __2_TAGGER)
 	{
-		return _VirtualDom_diffHelp(x, y.__node, function (msg, isSync) { return eventNode(y.__tagger(msg), isSync) }, tNode);
+		return _VirtualDom_diffHelp(x, y.__node, function (msg, isSync) { return eventNode(y.__tagger(msg), isSync) }, tNode, outerThunkEventNode);
 	}
 
 	if (x.$ === __2_THUNK)
@@ -1081,29 +1186,29 @@ function _VirtualDom_diffHelp(x, y, eventNode, tNode)
 			if (same)
 			{
 				y.__node = x.__node;
-				// We still need to visit every node inside the lazy node, to
-				// make sure that the event listeners get the current
-				// `eventNode`, and to increase and reset counters. This is
-				// cheaper than calling `view`, diffing and rendering at least.
 				return {
-					__domNode: _VirtualDom_quickVisit(x, y, eventNode, tNode),
+					__domNode: _VirtualDom_applyPropsAndEventsDeep(y, eventNode, tNode, outerThunkEventNode),
 					__translated: false,
 					__reinsert: false
 				};
 			}
 			y.__node = y.__thunk();
-			return _VirtualDom_diffHelp(x.__node, y.__node, eventNode, tNode);
+			var thunkEventNode = _VirtualDom_updateThunkEventNode(tNode, outerThunkEventNode, eventNode);
+			return _VirtualDom_diffHelp(x.__node, y.__node, thunkEventNode, tNode, thunkEventNode);
 		}
 		else
 		{
-			return _VirtualDom_diffHelp(x.__node, y, eventNode, tNode);
+			return _VirtualDom_diffHelp(x.__node, y, eventNode, tNode, outerThunkEventNode);
 		}
 	}
 
 	if (y.$ === __2_THUNK)
 	{
-		return _VirtualDom_diffHelp(x, y.__node || (y.__node = y.__thunk()), eventNode, tNode);
+		var thunkEventNode = _VirtualDom_updateThunkEventNode(tNode, outerThunkEventNode, eventNode);
+		return _VirtualDom_diffHelp(x, y.__node || (y.__node = y.__thunk()), thunkEventNode, tNode, thunkEventNode);
 	}
+
+	_VirtualDom_forgetThunkEventNodes(tNode, outerThunkEventNode);
 
 	var domNode = tNode.__domNode;
 
@@ -1198,49 +1303,113 @@ function _VirtualDom_diffHelp(x, y, eventNode, tNode)
 // - Make sure that properties match the virtual node – they can be mutated by user actions, such as typing into an input.
 //   `Html.Attributes` primarily uses attributes (not properties), so this shouldn’t take much time.
 // - Update event listeners’ reference to the current `eventNode`.
-function _VirtualDom_quickVisit(x, y, eventNode, tNode)
+function _VirtualDom_applyPropsAndEventsDeep(vNode, eventNode, tNode, outerThunkEventNode)
 {
-	switch (y.$)
+	switch (vNode.$)
 	{
 		case __2_TAGGER:
-			return _VirtualDom_quickVisit(x.__node, y.__node, function (msg, isSync) { return eventNode(y.__tagger(msg), isSync) }, tNode);
+			return _VirtualDom_applyPropsAndEventsDeep(vNode.__node, function (msg, isSync) { return eventNode(vNode.__tagger(msg), isSync) }, tNode, outerThunkEventNode);
 
 		case __2_THUNK:
-			return _VirtualDom_quickVisit(x.__node, y.__node, eventNode, tNode);
+			// For lazy nodes, we can avoid visiting most of the subtree.
+			// Event listeners are updated by a clever mutation trick in `_VirtualDom_updateThunkEventNode`.
+			// Properties are updated quickly and can be skipped sometimes in `_VirtualDom_applyPropsDeep`.
+			_VirtualDom_updateThunkEventNode(tNode, outerThunkEventNode, eventNode);
+			_VirtualDom_applyPropsDeep(vNode.__node, tNode);
+			return tNode.__domNode;
 	}
+
+	_VirtualDom_forgetThunkEventNodes(tNode, outerThunkEventNode);
 
 	var domNode = tNode.__domNode;
 
-	switch (y.$)
+	switch (vNode.$)
 	{
 		case __2_TEXT:
 			return domNode;
 
 		case __2_NODE:
-			_VirtualDom_applyProps(domNode, y.__facts);
+			_VirtualDom_applyProps(domNode, vNode.__facts);
 			_VirtualDom_lazyUpdateEvents(domNode, eventNode);
-			for (var xKids = x.__kids, yKids = y.__kids, i = 0; i < yKids.length; i++)
+			for (var kids = vNode.__kids, i = 0; i < kids.length; i++)
 			{
-				_VirtualDom_quickVisit(xKids[i], yKids[i], eventNode, tNode.__children[i]);
+				_VirtualDom_applyPropsAndEventsDeep(kids[i], eventNode, tNode.__children[i], undefined);
 			}
 			return domNode;
 
 		case __2_KEYED_NODE:
-			_VirtualDom_applyProps(domNode, y.__facts);
+			_VirtualDom_applyProps(domNode, vNode.__facts);
 			_VirtualDom_lazyUpdateEvents(domNode, eventNode);
-			for (var xKids = x.__kids, yKids = y.__kids, i = 0; i < yKids.length; i++)
+			for (var kids = vNode.__kids, i = 0; i < kids.length; i++)
 			{
-				var xKid = xKids[i];
-				var yKid = yKids[i];
-				_VirtualDom_quickVisit(xKid.b, yKid.b, eventNode, tNode.__children[yKid.a]);
+				var kid = kids[i];
+				_VirtualDom_applyPropsAndEventsDeep(kid.b, eventNode, tNode.__children[kid.a], undefined);
 			}
 			return domNode;
 
 		case __2_CUSTOM:
-			_VirtualDom_applyProps(domNode, y.__facts);
+			_VirtualDom_applyProps(domNode, vNode.__facts);
 			_VirtualDom_lazyUpdateEvents(domNode, eventNode);
 			return domNode;
 	}
+}
+
+// Like `_VirtualDom_applyPropsAndEventsDeep`, but only for properties, and only
+// visiting subtrees that actually have any properties.
+// `Html.Attributes` primarily uses attributes (not properties), so it makes
+// sense checking for this to avoid as much work as possible.
+// This caches if the node itself or kids have any properties at all, to
+// avoid work next time.
+function _VirtualDom_applyPropsDeep(vNode, tNode)
+{
+	switch (vNode.$)
+	{
+		case __2_TAGGER:
+		case __2_THUNK:
+			return _VirtualDom_applyPropsDeep(vNode.__node, tNode);
+
+		case __2_TEXT:
+			return false;
+	}
+
+	var hasProps = vNode.__hasProps;
+
+	if (hasProps === __3_NO_PROPS)
+	{
+		return false;
+	}
+
+	var hasOwnProps = hasProps !== __3_DEEP_PROPS && _VirtualDom_applyProps(tNode.__domNode, vNode.__facts);
+	var hasDeepProps = false;
+
+	switch (vNode.$)
+	{
+		case __2_NODE:
+			for (var kids = vNode.__kids, i = 0; i < kids.length; i++)
+			{
+				if (_VirtualDom_applyPropsDeep(kids[i], tNode.__children[i]))
+				{
+					hasDeepProps = true;
+				}
+			}
+			break;
+
+		case __2_KEYED_NODE:
+			for (var kids = vNode.__kids, i = 0; i < kids.length; i++)
+			{
+				var kid = kids[i];
+				if (_VirtualDom_applyPropsDeep(kid.b, tNode.__children[kid.a]))
+				{
+					hasDeepProps = true;
+				}
+			}
+			break;
+
+		// Only __2_CUSTOM left. It has no children to go through.
+	}
+
+	vNode.__hasProps = hasOwnProps ? __3_OWN_PROPS : hasDeepProps ? __3_DEEP_PROPS : __3_NO_PROPS;
+	return hasOwnProps || hasDeepProps;
 }
 
 function _VirtualDom_diffNodes(domNode, x, y, eventNode, tNode, diffKids)
@@ -1259,7 +1428,7 @@ function _VirtualDom_diffNodes(domNode, x, y, eventNode, tNode, diffKids)
 	// If at least one kid was detected to have been translated (by Google Translate for example),
 	// we need to go through all kids and actual DOM node children once more. If a text node
 	// has been replaced by another with translated text, we don’t know _which_ text node it has
-	// been replace by. We have to rerender _all_ text inside the element. This has the side benefit
+	// been replaced by. We have to rerender _all_ text inside the element. This has the side benefit
 	// of increasing the likelihood of getting a well-formed sentence after the translator re-translates
 	// the text. Since different languages have different word order, it’s the best to translate
 	// whole sentences at the minimum. It’s difficult to heuristically find a sentence or paragraph
@@ -1268,56 +1437,36 @@ function _VirtualDom_diffNodes(domNode, x, y, eventNode, tNode, diffKids)
 	{
 		_VirtualDom_everTranslated = true;
 
-		for (var current = null, kids = y.__kids, i = kids.length - 1, j = domNode.childNodes.length - 1; i >= 0; i--)
+		// Remove all text nodes, and all font tags (most likely created by Google Translate).
+		// All our text nodes are re-created below anyway. If one of our kids is a `<font>`
+		// element, it is put back below.
+		for (var childNodes = domNode.childNodes, j = childNodes.length - 1; j >= 0; j--)
+		{
+			var current = childNodes[j];
+			if (current.nodeType === 3 || current.localName === 'font')
+			{
+				domNode.removeChild(current);
+			}
+		}
+
+		// Put our kids back in order, starting from the end. This inserts the new text nodes,
+		// re-inserts elements (re-)moved by an extension, and restores the order if an extension
+		// has shuffled our elements. `_VirtualDom_moveBefore` does nothing for kids that already
+		// are in the right place.
+		for (var reference = null, kids = y.__kids, i = kids.length - 1; i >= 0; i--)
 		{
 			var kid = kids[i];
-			var vNode = y.$ === __2_KEYED_NODE ? kid.b : kid;
 
 			// `child` is going to be one of:
 			// - For text nodes: A new text node that isn’t inserted into the DOM.
 			// - For other nodes: The already existing DOM node. An extension
 			//   might have removed it, though, or moved it to another parent.
-			var child = _VirtualDom_renderTranslated(vNode, eventNode, tNode.__children[y.$ === __2_KEYED_NODE ? kid.a : i]);
+			var child = y.$ === __2_KEYED_NODE
+				? _VirtualDom_renderTranslated(kid.b, tNode.__children[kid.a])
+				: _VirtualDom_renderTranslated(kid, tNode.__children[i]);
 
-			if (child.parentNode === domNode)
-			{
-				// Go through the actual children of `domNode` until we hit `child`,
-				// which we just checked for sure is a child of `domNode`. We know
-				// that all “our” kids are in the correct order.
-				for (; j >= 0; j--)
-				{
-					current = domNode.childNodes[j];
-					if (current === child)
-					{
-						j--;
-						break;
-					}
-					// Any element we come across until we find `child` must be created by others,
-					// or be text nodes created by us but abandoned in `_VirtualDom_renderTranslated`.
-					// Remove all text nodes, and all font tags (most likely created by Google Translate).
-					if (current.nodeType === 3 || current.localName === 'font')
-					{
-						domNode.removeChild(current);
-					}
-				}
-			}
-			else
-			{
-				// Most likely, we are inserting a new text node here.
-				// It could also be an element (re-)moved by an extension.
-				_VirtualDom_insertBefore(domNode, child, current);
-				current = child;
-			}
-		}
-
-		// If there are more elements before our first kid, go through them as well like above.
-		for (; j >= 0; j--)
-		{
-			current = domNode.childNodes[j];
-			if (current.nodeType === 3 || current.localName === 'font')
-			{
-				domNode.removeChild(current);
-			}
+			_VirtualDom_moveBefore(domNode, child, reference);
+			reference = child;
 		}
 	}
 
@@ -1342,13 +1491,12 @@ function _VirtualDom_diffKids(parentDomNode, xParent, yParent, eventNode, tNode)
 	var yLen = yKids.length;
 
 	var translated = false;
-	var previousSibling = null;
 
 	// PAIRWISE DIFF COMMON KIDS
 
 	for (var minLen = xLen < yLen ? xLen : yLen, i = 0; i < minLen; i++)
 	{
-		var diffReturn = _VirtualDom_diffHelp(xKids[i], yKids[i], eventNode, tNode.__children[i]);
+		var diffReturn = _VirtualDom_diffHelp(xKids[i], yKids[i], eventNode, tNode.__children[i], undefined);
 		var domNode = diffReturn.__domNode;
 
 		if (diffReturn.__translated)
@@ -1358,16 +1506,7 @@ function _VirtualDom_diffKids(parentDomNode, xParent, yParent, eventNode, tNode)
 
 		if (diffReturn.__reinsert)
 		{
-			_VirtualDom_insertAfter(parentDomNode, domNode, previousSibling);
-			previousSibling = domNode;
-		}
-		// An extension might have removed an element we have rendered before,
-		// or moved it to another parent. In such cases, `parentDomNode.insertBefore(x, domNode)`
-		// would throw errors. Keep the previous reference element in those cases – that should still
-		// result in the correct element order, just with some element missing.
-		else if (domNode.parentNode === parentDomNode)
-		{
-			previousSibling = domNode;
+			_VirtualDom_insertAfter(parentDomNode, domNode, _VirtualDom_previousSiblingWithSameParent(parentDomNode, tNode, i));
 		}
 	}
 
@@ -1377,7 +1516,11 @@ function _VirtualDom_diffKids(parentDomNode, xParent, yParent, eventNode, tNode)
 	{
 		for (var i = yLen; i < xLen; i++)
 		{
-			_VirtualDom_remove(tNode.__children[i].__domNode);
+			var removedTranslated = _VirtualDom_remove(tNode.__children[i].__domNode);
+			if (removedTranslated)
+			{
+				translated = true;
+			}
 			delete tNode.__children[i];
 		}
 	}
@@ -1387,7 +1530,7 @@ function _VirtualDom_diffKids(parentDomNode, xParent, yParent, eventNode, tNode)
 		{
 			var y = yKids[i];
 			var childTNode = _VirtualDom_createTNode(undefined);
-			var domNode = _VirtualDom_render(y, eventNode, childTNode);
+			var domNode = _VirtualDom_render(y, eventNode, childTNode, undefined);
 			tNode.__children[i] = childTNode;
 			_VirtualDom_appendChild(parentDomNode, domNode);
 		}
@@ -1396,6 +1539,30 @@ function _VirtualDom_diffKids(parentDomNode, xParent, yParent, eventNode, tNode)
 	return translated;
 }
 
+
+
+// Finds the DOM node of the closest kid before index `i`, that is still a child of
+// `parentDomNode` (if any). An extension might have removed an element we
+// have rendered before, or moved it to another parent. In such cases,
+// `parentDomNode.insertBefore(x, domNode)` would throw errors. We can just
+// skip re-parented DOM nodes – since they aren’t in this parent anymore, we
+// still end up with the correct order (just with some elements missing).
+// Looping to find this only when re-inserting an element is faster than
+// keeping track of the previous DOM node – and checking `.parentNode` on it –
+// for every child we diff. Re-inserting elements only happens if for example
+// a page translator modifies the page, and isn’t the common case.
+function _VirtualDom_previousSiblingWithSameParent(parentDomNode, tNode, i)
+{
+	while (i--)
+	{
+		var domNode = tNode.__children[i].__domNode;
+		if (domNode.parentNode === parentDomNode)
+		{
+			return domNode;
+		}
+	}
+	return null;
+}
 
 
 // KEYED DIFF
@@ -1473,7 +1640,7 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 
 			if (xKey === yKey)
 			{
-				var diffReturn = _VirtualDom_diffHelp(x, y, eventNode, tNode.__children[yKey]);
+				var diffReturn = _VirtualDom_diffHelp(x, y, eventNode, tNode.__children[yKey], undefined);
 				xIndexLower++;
 				yIndexLower++;
 				handleDiffReturn(diffReturn, false);
@@ -1488,7 +1655,11 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 			}
 			else
 			{
-				_VirtualDom_remove(tNode.__children[xKey].__domNode);
+				var removedTranslated = _VirtualDom_remove(tNode.__children[xKey].__domNode);
+				if (removedTranslated)
+				{
+					translated = true;
+				}
 				delete tNode.__children[xKey];
 				xIndexLower++;
 			}
@@ -1503,7 +1674,7 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 			else
 			{
 				var childTNode = _VirtualDom_createTNode(undefined);
-				var domNode = _VirtualDom_render(y, eventNode, childTNode);
+				var domNode = _VirtualDom_render(y, eventNode, childTNode, undefined);
 				tNode.__children[yKey] = childTNode;
 				_VirtualDom_insertAfter(parentDomNode, domNode, domNodeLower);
 				yIndexLower++;
@@ -1523,7 +1694,7 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 
 			if (xKey === yKey)
 			{
-				var diffReturn = _VirtualDom_diffHelp(x, y, eventNode, tNode.__children[yKey]);
+				var diffReturn = _VirtualDom_diffHelp(x, y, eventNode, tNode.__children[yKey], undefined);
 				xIndexUpper--;
 				yIndexUpper--;
 				handleDiffReturn(diffReturn, true);
@@ -1538,7 +1709,11 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 			}
 			else
 			{
-				_VirtualDom_remove(tNode.__children[xKey].__domNode);
+				var removedTranslated = _VirtualDom_remove(tNode.__children[xKey].__domNode);
+				if (removedTranslated)
+				{
+					translated = true;
+				}
 				delete tNode.__children[xKey];
 				xIndexUpper--;
 			}
@@ -1553,7 +1728,7 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 			else
 			{
 				var childTNode = _VirtualDom_createTNode(undefined);
-				var domNode = _VirtualDom_render(y, eventNode, childTNode);
+				var domNode = _VirtualDom_render(y, eventNode, childTNode, undefined);
 				tNode.__children[yKey] = childTNode;
 				_VirtualDom_insertBefore(parentDomNode, domNode, domNodeUpper);
 				yIndexUpper--;
@@ -1578,7 +1753,7 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 
 			if (xKeyLower === yKeyUpper)
 			{
-				var diffReturn = _VirtualDom_diffHelp(xKidLower.b, yKidUpper.b, eventNode, tNode.__children[yKeyUpper]);
+				var diffReturn = _VirtualDom_diffHelp(xKidLower.b, yKidUpper.b, eventNode, tNode.__children[yKeyUpper], undefined);
 				xIndexLower++;
 				yIndexUpper--;
 				_VirtualDom_moveBefore(parentDomNode, diffReturn.__domNode, domNodeUpper);
@@ -1588,7 +1763,7 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 
 			if (xKeyUpper === yKeyLower)
 			{
-				var diffReturn = _VirtualDom_diffHelp(xKidUpper.b, yKidLower.b, eventNode, tNode.__children[yKeyLower]);
+				var diffReturn = _VirtualDom_diffHelp(xKidUpper.b, yKidLower.b, eventNode, tNode.__children[yKeyLower], undefined);
 				yIndexLower++;
 				xIndexUpper--;
 				_VirtualDom_moveAfter(parentDomNode, diffReturn.__domNode, domNodeLower);
@@ -1619,14 +1794,14 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 		if (yKey in xKidsMap)
 		{
 			var x = xKidsMap[yKey];
-			var diffReturn = _VirtualDom_diffHelp(x, y, eventNode, tNode.__children[yKey]);
+			var diffReturn = _VirtualDom_diffHelp(x, y, eventNode, tNode.__children[yKey], undefined);
 			_VirtualDom_moveAfter(parentDomNode, diffReturn.__domNode, domNodeLower);
 			handleDiffReturn(diffReturn, false);
 		}
 		else
 		{
 			var childTNode = _VirtualDom_createTNode(undefined);
-			var domNode = _VirtualDom_render(y, eventNode, childTNode);
+			var domNode = _VirtualDom_render(y, eventNode, childTNode, undefined);
 			tNode.__children[yKey] = childTNode;
 			_VirtualDom_insertAfter(parentDomNode, domNode, domNodeLower);
 			domNodeLower = domNode;
@@ -1639,8 +1814,12 @@ function _VirtualDom_diffKeyedKids(parentDomNode, xParent, yParent, eventNode, t
 		var xKid = xKids[xIndexLower];
 		var xKey = xKid.a;
 		if (!(xKey in yKidsMap)) {
-			_VirtualDom_remove(tNode.__children[xKid.a].__domNode);
-			delete tNode.__children[xKid.a];
+			var removedTranslated = _VirtualDom_remove(tNode.__children[xKey].__domNode);
+			if (removedTranslated)
+			{
+				translated = true;
+			}
+			delete tNode.__children[xKey];
 		}
 	}
 
@@ -1655,7 +1834,7 @@ function _VirtualDom_applyPatches(rootDomNode, oldVirtualNode, newVirtualNode, e
 	// the root DOM node instead of returning it.
 	var tNode = rootDomNode.elmTree;
 
-	var diffReturn = _VirtualDom_diffHelp(oldVirtualNode, newVirtualNode, eventNode, tNode);
+	var diffReturn = _VirtualDom_diffHelp(oldVirtualNode, newVirtualNode, eventNode, tNode, undefined);
 	// We can’t do anything about `diffReturn.__translated` or
 	// `diffReturn.__reinsert` here, because we don’t know the parent of the
 	// root node. Note that `rootDomNode.parentNode` cannot be used, because if
@@ -1679,7 +1858,10 @@ function _VirtualDom_applyPatchRedraw(x, y, eventNode, tNode)
 	var domNode = tNode.__domNode;
 	var parentNode = domNode.parentNode;
 	var isTextNode = domNode.nodeType === 3;
-	var newNode = _VirtualDom_render(y, eventNode, tNode);
+	// Reset children before rendering afresh. Otherwise we might keep references to old children
+	// if the new render results in fewer children.
+	tNode.__children = Object.create(null);
+	var newNode = _VirtualDom_render(y, eventNode, tNode, undefined);
 
 	// An extension might have removed the element. In this case, we are redrawing because `x` and `y`
 	// have changed a lot, implying that the structure has changed significantly, and that they can’t
@@ -1903,13 +2085,18 @@ function _VirtualDom_virtualizeHelp(node, tNode)
 			// attribute; the `value` attribute maps to the `.defaultValue` property. But when serializing,
 			// the most likely way to do it is to serialize the `.value` property to the `value` attribute.
 			name === 'value'
-				? A2(_VirtualDom_property, name, value)
+				? A2(_VirtualDom_property, name, __Json_wrap(value))
 				:
 			// Try to guess if the attribute comes from one of the functions
 			// implemented using `boolProperty` in `Html.Attributes`.
-			// See `Html.Attributes.spellcheck` for that exception.
-			typeof propertyValue === 'boolean' && name !== 'spellcheck'
-				? A2(_VirtualDom_property, propertyName, propertyValue)
+			// `Html.Attributes.spellcheck` and `Html.Attributes.draggable` are exceptions:
+			// `.spellcheck` and `.draggable` boolean properties exist, but the attributes
+			// aren’t boolean, they are _enumerated_ with string values like "true" and "false".
+			// Real boolean attributes have the empty string as attribute value. (Technically,
+			// you can also repeat the name as value (`disabled="disabled"`), but in practice
+			// it feels too rare to detect here – they will fall back to attributes below.)
+			typeof propertyValue === 'boolean' && value === ''
+				? A2(_VirtualDom_property, propertyName, __Json_wrap(propertyValue))
 				:
 			// Otherwise, guess that it is an attribute. The user might have used `Html.Attributes.property`,
 			// but there’s no way for us to know that.
@@ -1940,7 +2127,7 @@ function _VirtualDom_virtualizeHelp(node, tNode)
 	if (node.localName === 'textarea')
 	{
 		attrList = __List_Cons(
-			A2(_VirtualDom_property, 'value', node.value),
+			A2(_VirtualDom_property, 'value', __Json_wrap(node.value)),
 			attrList
 		);
 	}
@@ -1985,7 +2172,8 @@ function _VirtualDom_virtualizeHelp(node, tNode)
 		__facts: _VirtualDom_organizeFacts(attrList),
 		__kids: kidList,
 		__namespace: namespace,
-		__descendantsCount: 0
+		__descendantsCount: 0,
+		__hasProps: __3_UNSET
 	};
 }
 
@@ -2027,7 +2215,8 @@ function _VirtualDom_upkey(node, keyedNode, tNode) {
 		__kids: newKeyedKids,
 		__kidsMap: newKidsMap,
 		__namespace: node.__namespace,
-		__descendantsCount: node.__descendantsCount
+		__descendantsCount: node.__descendantsCount,
+		__hasProps: __3_UNSET
 	};
 }
 
@@ -2051,6 +2240,7 @@ function _VirtualDom_dekey(keyedNode, tNode)
 		__facts: keyedNode.__facts,
 		__kids: kids,
 		__namespace: keyedNode.__namespace,
-		__descendantsCount: keyedNode.__descendantsCount
+		__descendantsCount: keyedNode.__descendantsCount,
+		__hasProps: __3_UNSET
 	};
 }

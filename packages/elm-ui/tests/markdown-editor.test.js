@@ -126,6 +126,12 @@ assert.strictEqual(nextIndex(0, 0, 'ArrowRight'), 0, 'an empty toolbar has nowhe
         )
         assert.strictEqual(markdown.serialize(json), source, 'images are written back as they were')
     }
+
+    // The toolbar offers two levels of heading; the others the markdown holds
+    // stay headings rather than turning into paragraphs.
+    for (const source of ['# One\n\nText.', '## Two', '#### Four\n\nText.']) {
+        assert.strictEqual(markdown.serialize(markdown.parse(source)), source, `${JSON.stringify(source)} keeps its heading`)
+    }
 }
 
 console.log('ui markdown editor contract OK')
