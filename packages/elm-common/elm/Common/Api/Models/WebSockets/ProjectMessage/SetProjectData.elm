@@ -3,8 +3,6 @@ module Common.Api.Models.WebSockets.ProjectMessage.SetProjectData exposing
     , decoder
     )
 
-import Common.Api.Models.DocumentTemplate.DocumentTemplateFormat as DocumentTemplateFormat exposing (DocumentTemplateFormat)
-import Common.Api.Models.DocumentTemplateSuggestion as DocumentTemplateSuggestion exposing (DocumentTemplateSuggestion)
 import Common.Api.Models.Permission as Permission exposing (Permission)
 import Common.Api.Models.Project.ProjectSharing as ProjectSharing exposing (ProjectSharing)
 import Common.Api.Models.Project.ProjectVisibility as ProjectVisibility exposing (ProjectVisibility)
@@ -14,6 +12,10 @@ import Json.Decode.Pipeline as D
 import Uuid exposing (Uuid)
 
 
+{-| What `SetProject_ServerProjectMessage` says about the project. The message
+also carries the document template and its format whole, in a shape of their
+own; only their uuids are read here.
+-}
 type alias SetProjectData =
     { name : String
     , description : Maybe String
@@ -22,9 +24,7 @@ type alias SetProjectData =
     , visibility : ProjectVisibility
     , sharing : ProjectSharing
     , documentTemplateUuid : Maybe Uuid
-    , documentTemplate : Maybe DocumentTemplateSuggestion
     , formatUuid : Maybe Uuid
-    , format : Maybe DocumentTemplateFormat
     , documentTemplateLanguage : Maybe String
     , permissions : List Permission
     , labels : Dict String (List String)
@@ -43,9 +43,7 @@ decoder =
         |> D.required "visibility" ProjectVisibility.decoder
         |> D.required "sharing" ProjectSharing.decoder
         |> D.required "documentTemplateUuid" (D.nullable Uuid.decoder)
-        |> D.required "documentTemplate" (D.nullable DocumentTemplateSuggestion.decoder)
         |> D.required "formatUuid" (D.nullable Uuid.decoder)
-        |> D.required "format" (D.nullable DocumentTemplateFormat.decoder)
         |> D.required "documentTemplateLanguage" (D.nullable D.string)
         |> D.required "permissions" (D.list Permission.decoder)
         |> D.required "labels" (D.dict (D.list D.string))
