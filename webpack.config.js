@@ -127,7 +127,10 @@ module.exports = {
             // stylesheet has arrived — which is exactly the wait it is there to
             // cover. Everything before an in-body stylesheet paints without
             // waiting for it. The other apps keep the injected head tags.
-            inject: !['dsw', 'registry'].includes(name),
+            inject: ![
+                'dsw',
+                'registry',
+            ].includes(name),
             // `minimizeOptions` was not an option the plugin has, so the
             // production HTML was minified only by the plugin's own defaults
             // and the inline style and pre-paint script were shipped as
@@ -157,7 +160,9 @@ module.exports = {
         new webpack.DefinePlugin({
             'process.env.NODE_DEBUG': JSON.stringify(process.env.NODE_DEBUG),
         }),
-        ...(name === 'dsw' ? [new PotPlugin(name)] : []),
+        ...([
+            'dsw',
+        ].includes(name) ? [new PotPlugin(name)] : []),
     ],
 
     devServer: {
@@ -167,7 +172,7 @@ module.exports = {
         },
         port: component.port,
         static: {
-            directory: (name === 'registry') ? __dirname : path.join(__dirname, dir, 'static')
+            directory: path.join(__dirname, dir, 'static')
         }
     }
 }

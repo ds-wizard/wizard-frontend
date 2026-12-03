@@ -13,12 +13,13 @@
     "clean": "rm -rf dist",
     "pot": "npm run pot:dsw",
     "pot:dsw": "COMPONENT=dsw node tools/i18n/create-pot-file.js",
-    "test": "npm run test:elm && npm run test:checks && npm run test:ui",
+    "test": "npm run test:elm && npm run test:checks && npm run test:ui && npm run test:common",
     "test:elm": "ELM_HOME=$PWD/elm-stuff/elm-home elm-test test/elm",
     "test:checks": "npm run test:guide-links && npm run test:ui-styles",
     "test:guide-links": "node tools/checks/guide-links.js",
     "test:ui-styles": "node tools/checks/ui-styles.js",
-    "test:ui": "npm run test:ui-ports && npm run test:ui-date-picker && npm run test:ui-markdown-editor && npm run test:ui-code-editor && npm run test:ui-chart && npm run test:ui-list-field && npm run test:ui-suggest-input && npm run test:ui-menu-fit && npm run test:ui-form-errors",
+    "test:ui": "npm run test:ui-ports && npm run test:ui-date-picker && npm run test:ui-markdown-editor && npm run test:ui-code-editor && npm run test:ui-chart && npm run test:ui-list-field && npm run test:ui-suggest-input && npm run test:ui-menu-fit && npm run test:ui-form-errors && npm run test:ui-mode-switch && npm run test:ui-editable-title",
+    "test:common": "node packages/elm-common/tests/websocket.test.js",
     "test:ui-ports": "node packages/elm-ui/tests/ports.test.js",
     "test:ui-date-picker": "node packages/elm-ui/tests/date-picker.test.js",
     "test:ui-markdown-editor": "node packages/elm-ui/tests/markdown-editor.test.js",
@@ -27,7 +28,9 @@
     "test:ui-list-field": "node packages/elm-ui/tests/list-field.test.js",
     "test:ui-suggest-input": "node packages/elm-ui/tests/suggest-input.test.js",
     "test:ui-menu-fit": "node packages/elm-ui/tests/menu-fit.test.js",
-    "test:ui-form-errors": "node packages/elm-ui/tests/form-errors.test.js"
+    "test:ui-form-errors": "node packages/elm-ui/tests/form-errors.test.js",
+    "test:ui-mode-switch": "node packages/elm-ui/tests/mode-switch.test.js",
+    "test:ui-editable-title": "node packages/elm-ui/tests/editable-title.test.js"
   },
   "devDependencies": {
     "@lydell/elm": "^0.19.1-14",
@@ -48,7 +51,6 @@
     "webpack-dev-server": "^6.1.0"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/lang-python": "^6.2.1",
@@ -64,10 +66,6 @@
     "@tiptap/extension-image": "^3.35.0",
     "@tiptap/extension-link": "^3.35.0",
     "@tiptap/extension-paragraph": "^3.35.0",
-    "@tiptap/extension-table": "^3.35.0",
-    "@tiptap/extension-table-cell": "^3.35.0",
-    "@tiptap/extension-table-header": "^3.35.0",
-    "@tiptap/extension-table-row": "^3.35.0",
     "@tiptap/markdown": "^3.35.0",
     "@tiptap/starter-kit": "^3.35.0",
     "axios": "1.21.1",

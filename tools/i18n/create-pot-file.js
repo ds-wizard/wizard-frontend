@@ -14,7 +14,7 @@ const regexNGettext = /[\s+(]ngettext \( "(.*?[^\\])?(\\\\)*", "(.*?[^\\])?(\\\\
 // npx po2json -f jed cs.po cs.json
 
 // `COMPONENT=dsw node tools/i18n/create-pot-file.js` writes locale/dsw.pot. The
-// webpack build of dsw ships the same content as `ui.pot` beside the
+// webpack build ships the same content as `ui.pot` beside the
 // application (tools/build/pot-plugin.js), which Settings → Locales downloads.
 if (require.main === module) {
     const component = process.env.COMPONENT
@@ -47,7 +47,7 @@ function createPot(component) {
         '"Plural-Forms: nplurals=2; plural=n == 1 ? 0 : 1;\\n"',
     ].join('\n')
 
-    const keyLines = Object.values(keys).map((key) => keyToString(key, true)).join('\n\n')
+    const keyLines = Object.values(keys).map((key) => keyToString(key, withReferences(component))).join('\n\n')
     return metadata + '\n\n' + keyLines
 }
 
@@ -55,6 +55,11 @@ function createPot(component) {
 // app carries Common's — its components and its pages.
 function sharedDirectory() {
     return 'packages/elm-common'
+}
+
+// The `#:` comments name the source file and line of each string.
+function withReferences(component) {
+    return true
 }
 
 function getVersion() {
