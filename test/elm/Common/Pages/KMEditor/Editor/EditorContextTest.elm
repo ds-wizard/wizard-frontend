@@ -13,6 +13,8 @@ import Common.Api.Models.Event.AddQuestionEventData as AddQuestionEventData
 import Common.Api.Models.Event.EventContent exposing (EventContent(..))
 import Common.Api.Models.Event.EventField as EventField
 import Common.Api.Models.KnowledgeModel as KnowledgeModel exposing (KnowledgeModel)
+import Common.Api.Models.KnowledgeModel.Phase exposing (Phase)
+import Common.Api.Models.KnowledgeModel.Question as Question
 import Common.Api.Models.KnowledgeModelEditor.KnowledgeModelEditorState exposing (KnowledgeModelEditorState(..))
 import Common.Api.Models.KnowledgeModelEditorDetail exposing (KnowledgeModelEditorDetail)
 import Common.Api.Models.ProjectDetail.Reply exposing (Reply)
@@ -114,13 +116,18 @@ deleteChapter uuid =
 
 addQuestion : String -> String -> String -> Event
 addQuestion parentUuid uuid title =
+    addQuestionRequiredIn Nothing parentUuid uuid title
+
+
+addQuestionRequiredIn : Maybe String -> String -> String -> String -> Event
+addQuestionRequiredIn requiredPhaseUuid parentUuid uuid title =
     event parentUuid
         uuid
         (AddQuestionEvent
             (AddQuestionEventData.AddQuestionOptionsEvent
                 { title = title
                 , text = Nothing
-                , requiredPhaseUuid = Nothing
+                , requiredPhaseUuid = requiredPhaseUuid
                 , tagUuids = []
                 , annotations = []
                 }
@@ -138,6 +145,76 @@ addAnswer parentUuid uuid label =
 addIntegration : String -> Event
 addIntegration uuid =
     event kmUuid uuid (AddIntegrationEvent AddIntegrationEventData.init)
+
+
+addPhase : String -> String -> Event
+addPhase uuid title =
+    event kmUuid uuid (AddPhaseEvent { title = title, description = Nothing, annotations = [] })
+
+
+deletePhase : String -> Event
+deletePhase uuid =
+    event kmUuid uuid DeletePhaseEvent
+
+
+{-| Phases A and B, and a question required in A: the knowledge model of the
+report this is a regression test for.
+-}
+withPhases : List Event -> EditorContext
+withPhases events =
+    context
+        ([ addPhase "phA" "A"
+         , addPhase "phB" "B"
+         , addChapter "ch1" "First"
+         , addQuestionRequiredIn (Just "phA") "ch1" "q1" "Question"
+         ]
+            ++ events
+        )
+
+
+{-| A phase that came with the published knowledge model rather than being
+added in this editor.
+-}
+publishedPhase : Phase
+publishedPhase =
+    { uuid = "phP", title = "Published", description = Nothing, annotations = [] }
+
+
+withPublishedPhase : List Event -> EditorContext
+withPublishedPhase events =
+    let
+        detail =
+            editor
+                ([ addChapter "ch1" "First"
+                 , addQuestionRequiredIn (Just "phP") "ch1" "q1" "Question"
+                 ]
+                    ++ events
+                )
+
+        entities =
+            emptyKm.entities
+    in
+    EditorContext.init
+        { detail
+            | knowledgeModel =
+                { emptyKm
+                    | phaseUuids = [ "phP" ]
+                    , entities = { entities | phases = Dict.singleton "phP" publishedPhase }
+                }
+        }
+        Nothing
+
+
+requiredPhaseOf : String -> EditorContext -> Maybe String
+requiredPhaseOf questionUuid editorContext =
+    KnowledgeModel.getQuestion questionUuid editorContext.kmEditor.knowledgeModel
+        |> Maybe.andThen (EditorContext.getRequiredPhaseUuid editorContext)
+
+
+filteredRequiredPhaseOf : String -> EditorContext -> Maybe String
+filteredRequiredPhaseOf questionUuid editorContext =
+    KnowledgeModel.getQuestion questionUuid (EditorContext.getFilteredKM editorContext)
+        |> Maybe.andThen Question.getRequiredPhaseUuid
 
 
 reply : Reply
@@ -378,6 +455,36 @@ suite =
                     EditorContext.isEmptyIntegrationEditor "i1"
                         (EditorContext.removeEmptyIntegrationEditor "i1" (context [ addIntegration "i1" ]))
                         |> Expect.equal False
+            ]
+        , describe "phases"
+            [ test "every phase is there until one is deleted" <|
+                \_ ->
+                    List.map .title (EditorContext.getPhases (withPhases []))
+                        |> Expect.equal [ "A", "B" ]
+            , test "a deleted phase can no longer be picked" <|
+                \_ ->
+                    List.map .title (EditorContext.getPhases (withPhases [ deletePhase "phA" ]))
+                        |> Expect.equal [ "B" ]
+            , test "a deleted published phase can no longer be picked" <|
+                \_ ->
+                    List.map .title (EditorContext.getPhases (withPublishedPhase [ deletePhase "phP" ]))
+                        |> Expect.equal []
+            , test "a question is required in its phase while the phase is there" <|
+                \_ ->
+                    requiredPhaseOf "q1" (withPhases [])
+                        |> Expect.equal (Just "phA")
+            , test "a question required in a deleted phase is required never" <|
+                \_ ->
+                    ( requiredPhaseOf "q1" (withPhases [ deletePhase "phA" ])
+                    , filteredRequiredPhaseOf "q1" (withPhases [ deletePhase "phA" ])
+                    )
+                        |> Expect.equal ( Nothing, Nothing )
+            , test "a question required in a deleted published phase is required never" <|
+                \_ ->
+                    ( requiredPhaseOf "q1" (withPublishedPhase [ deletePhase "phP" ])
+                    , filteredRequiredPhaseOf "q1" (withPublishedPhase [ deletePhase "phP" ])
+                    )
+                        |> Expect.equal ( Nothing, Nothing )
             ]
         , describe "warnings"
             [ test "a chapter with no title is a warning against that chapter" <|

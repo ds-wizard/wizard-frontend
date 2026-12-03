@@ -11,6 +11,8 @@ module Common.Pages.KMEditor.Editor.EditorContext exposing
     , getEditorName
     , getFilteredKM
     , getParentUuid
+    , getPhases
+    , getRequiredPhaseUuid
     , init
     , isActive
     , isAdded
@@ -83,6 +85,7 @@ import Common.Api.Models.Event.MoveEventData exposing (MoveEventData)
 import Common.Api.Models.KnowledgeModel as KnowledgeModel exposing (KnowledgeModel)
 import Common.Api.Models.KnowledgeModel.Expert as Expert
 import Common.Api.Models.KnowledgeModel.Integration as Integration
+import Common.Api.Models.KnowledgeModel.Phase exposing (Phase)
 import Common.Api.Models.KnowledgeModel.Question as Question exposing (Question(..))
 import Common.Api.Models.KnowledgeModel.Reference as Reference
 import Common.Api.Models.KnowledgeModelEditorDetail exposing (KnowledgeModelEditorDetail)
@@ -282,6 +285,25 @@ filterDeleted editorContext =
     List.filter (\uuid -> List.member uuid all && not (isDeleted uuid editorContext))
 
 
+{-| The phases that have not been deleted: what a question can still be
+required in.
+-}
+getPhases : EditorContext -> List Phase
+getPhases editorContext =
+    KnowledgeModel.getPhases editorContext.kmEditor.knowledgeModel
+        |> List.filterNot (\phase -> isDeleted phase.uuid editorContext)
+
+
+{-| The phase a question is required in, unless that phase has been deleted.
+Deleting a phase leaves the question's reference to it in place (delete is
+soft), while the server clears it, so it reads as required never.
+-}
+getRequiredPhaseUuid : EditorContext -> Question -> Maybe String
+getRequiredPhaseUuid editorContext question =
+    Question.getRequiredPhaseUuid question
+        |> Maybe.filter (\uuid -> List.member uuid (List.map .uuid (getPhases editorContext)))
+
+
 {-| Deleted entities last, so the tree reads as what is there followed by what
 is going.
 -}
@@ -309,11 +331,15 @@ getFilteredKM editorContext =
         keep =
             filterDeleted editorContext
 
+        keepPhase =
+            Maybe.filter (\uuid -> List.member uuid (keep [ uuid ]))
+
         filterCommonData commonData =
             { commonData
                 | tagUuids = keep commonData.tagUuids
                 , referenceUuids = keep commonData.referenceUuids
                 , expertUuids = keep commonData.expertUuids
+                , requiredPhaseUuid = keepPhase commonData.requiredPhaseUuid
             }
 
         filterQuestion _ question =

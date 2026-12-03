@@ -756,8 +756,8 @@ questionForm config editorContext question =
         , Widgets.select
             { id = fieldId uuid "requiredPhase"
             , label = gettext "When is this required?" config.locale
-            , value = Maybe.withDefault "" (Question.getRequiredPhaseUuid question)
-            , options = ( "", gettext "Never" config.locale ) :: List.map (\phase -> ( phase.uuid, phase.title )) (KnowledgeModel.getPhases km)
+            , value = Maybe.withDefault "" (EditorContext.getRequiredPhaseUuid editorContext question)
+            , options = ( "", gettext "Never" config.locale ) :: List.map (\phase -> ( phase.uuid, phase.title )) (EditorContext.getPhases editorContext)
             , onInput = change QuestionEvent.requiredPhaseSetters << toMaybe
             }
         ]
