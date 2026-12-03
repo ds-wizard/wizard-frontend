@@ -5,6 +5,7 @@ module Common.Api.Models.KnowledgeModel.Integration.ApiIntegrationData exposing
     , getTestVariableValue
     , getUnknownConfigReferences
     , getUnknownVariables
+    , searchProperties
     )
 
 import Common.Api.Models.KnowledgeModel.Annotation as Annotation exposing (Annotation)
@@ -77,6 +78,14 @@ equalContent data1 data2 =
         && (data1.variables == data2.variables)
 
 
+{-| What the request is given of the search: `q`, URL-encoded, and `rawQ`, as
+it was typed.
+-}
+searchProperties : List String
+searchProperties =
+    [ "q", "rawQ" ]
+
+
 getTestVariableValue : String -> ApiIntegrationData -> Maybe String
 getTestVariableValue variableName data =
     Dict.get variableName data.testVariables
@@ -132,7 +141,7 @@ getUnknownVariables result secrets data =
     let
         filterUnknown var =
             not
-                ((var == "q")
+                (List.member var searchProperties
                     || String.startsWith "variables." var
                     || String.startsWith "secrets." var
                 )

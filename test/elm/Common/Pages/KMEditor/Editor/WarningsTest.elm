@@ -15,6 +15,8 @@ because that is the only thing on the form that can be done about it.
 -}
 
 import Common.Api.Models.Event exposing (Event)
+import Common.Api.Models.Event.AddIntegrationApiEventData as AddIntegrationApiEventData
+import Common.Api.Models.Event.AddIntegrationEventData as AddIntegrationEventData
 import Common.Api.Models.Event.AddQuestionEventData as AddQuestionEventData
 import Common.Api.Models.Event.AddReferenceEventData as AddReferenceEventData
 import Common.Api.Models.Event.EventContent exposing (EventContent(..))
@@ -94,6 +96,28 @@ events =
 
 warnings : List Warnings.Warning
 warnings =
+    warningsFor events
+
+
+{-| The warnings about the request URL of an API integration with this URL.
+-}
+requestUrlWarnings : String -> List String
+requestUrlWarnings requestUrl =
+    let
+        integration =
+            AddIntegrationApiEventData.init
+    in
+    warningsFor
+        [ event (uuidOf "0")
+            (uuidOf "n")
+            (AddIntegrationEvent (AddIntegrationEventData.AddIntegrationApiEvent { integration | name = "Integration", requestUrl = requestUrl }))
+        ]
+        |> List.filter (\warning -> warning.field == Just "requestUrl")
+        |> List.map .message
+
+
+warningsFor : List Event -> List Warnings.Warning
+warningsFor kmEvents =
     let
         editorContext =
             EditorContext.init
@@ -108,7 +132,7 @@ warnings =
                 , knowledgeModel = emptyKm
                 , forkOfPackage = Nothing
                 , previousPackage = Nothing
-                , events = events
+                , events = kmEvents
                 , state = Edited
                 , replies = Dict.empty
                 , workspaceUuid = Nothing
@@ -161,5 +185,21 @@ suite =
                         |> Expect.equalLists []
             , test "and there is one for each thing wrong, and no more" <|
                 \_ -> Expect.equal 5 (List.length warnings)
+            ]
+        , describe "an integration's request URL"
+            [ test "with {{ q }} is fine" <|
+                \_ -> Expect.equalLists [] (requestUrlWarnings "https://example.com/?q={{ q }}")
+            , test "with {{ rawQ }} through filters is fine" <|
+                \_ ->
+                    requestUrlWarnings "https://example.com/?q={{ rawQ | replace(\"https://orcid.org/\", \"\") | urlencode }}"
+                        |> Expect.equalLists []
+            , test "with neither is missing {{ q }}" <|
+                \_ ->
+                    requestUrlWarnings "https://example.com/"
+                        |> Expect.equalLists [ "Missing {{ q }} in request URL for integration" ]
+            , test "with an unknown property names it, and no filter" <|
+                \_ ->
+                    requestUrlWarnings "https://example.com/?q={{ q }}&p={{ page | int }}"
+                        |> Expect.equalLists [ "Unknown Jinja property in request URL for integration: page" ]
             ]
         ]

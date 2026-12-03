@@ -8,7 +8,8 @@ settings the plugin itself understands. An integration the client has built in
 (`Common.Data.BuiltInIntegration`) is stored as a plugin's but is a type of
 its own here, with the client's own fields.
 
-The API half is written in Jinja over three things: `{{ q }}`, the search term;
+The API half is written in Jinja over three things: `{{ q }}`, the search term
+(URL-encoded, and `{{ rawQ }}` as typed);
 `{{ variables.name }}`, filled in on each question that uses the integration;
 and `{{ secrets.name }}`, which the tenant holds and the knowledge model never
 sees. What can go wrong with those names is what the warnings panel reports.
@@ -352,7 +353,7 @@ requestSection config data =
                     , value = data.requestUrl
                     , onInput = change config setRequestUrl
                     }
-                    |> Field.withHintHtml (help (gettext "The full API endpoint used for search. Use `{{ q }}` for the search term, for example *https://example.com/search?q={{ q }}*, and `{{ variables.name }}` and `{{ secrets.name }}` for variables and secrets." config.locale))
+                    |> Field.withHintHtml (help (gettext "The full API endpoint used for search. Use `{{ q }}` for the search term, already URL-encoded, for example *https://example.com/search?q={{ q }}*. To change the term first, use `{{ rawQ }}`, the term as typed, and encode it yourself, for example `?q={{ rawQ | replace(\"https://orcid.org/\", \"\") | urlencode }}`. Use `{{ variables.name }}` and `{{ secrets.name }}` for variables and secrets." config.locale))
                 )
             , UiForm.collapsible
                 { label = gettext "Advanced Request Configuration" config.locale
@@ -365,7 +366,7 @@ requestSection config data =
                             , value = Maybe.withDefault "" data.requestBody
                             , onInput = change config setRequestBody << toMaybe
                             }
-                            |> Field.withHintHtml (help (gettext "An optional body for the request, with the same references available again." config.locale))
+                            |> Field.withHintHtml (help (gettext "An optional body for the request, with the same `{{ q }}`, `{{ rawQ }}`, `{{ variables.name }}` and `{{ secrets.name }}` available again." config.locale))
                         )
                     , Field.toHtml
                         (Field.toggle
@@ -428,7 +429,7 @@ headers config data =
         , addLabel = gettext "Add header" config.locale
         , onAdd = setHeaders config (data.requestHeaders ++ [ { key = "", value = "" } ])
         , onRemove = Just (\index -> setHeaders config (removeAt index data.requestHeaders))
-        , hint = Just (help (gettext "HTTP headers to include in the request. The same `{{ q }}`, `{{ variables.name }}` and `{{ secrets.name }}` can be used here." config.locale))
+        , hint = Just (help (gettext "HTTP headers to include in the request. The same `{{ q }}`, `{{ rawQ }}`, `{{ variables.name }}` and `{{ secrets.name }}` can be used here." config.locale))
         , error = Nothing
         }
 

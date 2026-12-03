@@ -24,7 +24,8 @@ type alias JinjaParseResult =
 
 Returns:
 
-  - properties: all normalized dotted paths (e.g. "user.name", "variables.first", "secrets.API\_KEY")
+  - properties: all normalized dotted paths (e.g. "user.name", "variables.first", "secrets.API\_KEY"),
+    without filter names (`urlencode` in `q | urlencode`)
   - variablesNested: first segment after "variables" (e.g. "first" from "variables.first")
   - secretsNested: first segment after "secrets" (e.g. "API\_KEY" from "secrets.API\_KEY")
 
@@ -50,9 +51,9 @@ parseJinja input =
                 normalized =
                     normalizeAccess expr
 
-                -- 2) Strip any remaining string literals
+                -- 2) Strip any remaining string literals, then filter names (`| urlencode`)
                 exprNoStrings =
-                    stripStrings normalized
+                    stripFilterNames (stripStrings normalized)
 
                 -- 3) Capture identifiers/dotted paths NOT followed by '(' (skip function calls)
                 re =
@@ -150,6 +151,17 @@ stripStrings s =
 
         Just re ->
             Regex.replace re (\_ -> "") s
+
+
+{-| A filter is a name after `|`, with or without arguments (`| upper`,
+`| replace("a", "b")`); it is not a property, so its name goes, and its
+arguments, if any, stay to be read.
+-}
+stripFilterNames : String -> String
+stripFilterNames s =
+    Regex.replace (RegexPatterns.fromString "\\|\\s*[A-Za-z_][A-Za-z0-9_]*")
+        (\_ -> "|")
+        s
 
 
 isStopWord : String -> Bool
