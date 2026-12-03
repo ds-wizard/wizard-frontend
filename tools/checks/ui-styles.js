@@ -9,8 +9,18 @@ const fs = require('fs')
 const path = require('path')
 
 // The design system, and everything built on it that must follow the same rules.
-const ROOTS = ['packages/elm-ui/scss', 'packages/elm-common/scss', 'apps/dsw/scss', 'apps/registry/scss']
-const ELM_ROOTS = ['packages/elm-ui/elm', 'packages/elm-common/elm', 'apps/dsw/elm', 'apps/registry/elm']
+const ROOTS = [
+    'packages/elm-ui/scss',
+    'packages/elm-common/scss',
+    'apps/dsw/scss',
+    'apps/registry/scss',
+]
+const ELM_ROOTS = [
+    'packages/elm-ui/elm',
+    'packages/elm-common/elm',
+    'apps/dsw/elm',
+    'apps/registry/elm',
+]
 // `_brand.scss` is an application's brand override (the dsw app's): role values
 // derived by Ui.Theme.Derive, so literal colors by nature, like _roles.scss.
 const TOKEN_FILES = ['_tokens.scss', '_roles.scss', '_brand.scss']
