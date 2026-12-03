@@ -14,14 +14,14 @@ module Common.Routes exposing
     , documentTemplateEditorDetailPreview
     , documentTemplateEditorDetailSettings
     , documentTemplateEditorsIndex
-    , documentTemplateEditorsIndexWithFilters
+    , documentTemplateEditorsIndexWithPagination
     , documentTemplatesDetail
     , documentTemplatesDetailLocales
     , documentTemplatesImport
     , documentTemplatesIndex
-    , documentTemplatesIndexWithFilters
+    , documentTemplatesIndexWithPagination
     , documentsIndex
-    , documentsIndexWithFilters
+    , documentsIndexWithPagination
     , isAllowed
     , isCreateRoute
     , isDashboard
@@ -57,7 +57,7 @@ module Common.Routes exposing
     , kmEditorEditorQuestionTags
     , kmEditorEditorSettings
     , kmEditorIndex
-    , kmEditorIndexWithFilters
+    , kmEditorIndexWithPagination
     , kmEditorMigration
     , kmEditorPublish
     , knowledgeModelSecrets
@@ -66,7 +66,7 @@ module Common.Routes exposing
     , knowledgeModelsDetailLocales
     , knowledgeModelsImport
     , knowledgeModelsIndex
-    , knowledgeModelsIndexWithFilters
+    , knowledgeModelsIndexWithPagination
     , knowledgeModelsPreview
     , knowledgeModelsResourcePage
     , loginUrl
@@ -77,7 +77,7 @@ module Common.Routes exposing
     , persistentCommandsIndexWithFilters
     , projectDocumentDownload
     , projectFilesIndex
-    , projectFilesIndexWithFilters
+    , projectFilesIndexWithPagination
     , projectsCreate
     , projectsCreateFromKnowledgeModel
     , projectsCreateFromProjectTemplate
@@ -85,8 +85,8 @@ module Common.Routes exposing
     , projectsDetail
     , projectsDetailDocuments
     , projectsDetailDocumentsNew
-    , projectsDetailDocumentsWithFilters
-    , projectsDetailFilesWithFilters
+    , projectsDetailDocumentsWithPagination
+    , projectsDetailFilesWithPagination
     , projectsDetailQuestionnaire
     , projectsDetailSettings
     , projectsFileDownload
@@ -445,8 +445,8 @@ documentsIndex =
     DocumentsRoute (Common.Pages.Documents.Routes.IndexRoute Nothing PaginationQueryString.empty)
 
 
-documentsIndexWithFilters : Maybe Uuid -> PaginationQueryFilters -> PaginationQueryString -> Route
-documentsIndexWithFilters mbQuestionnaireUuid _ pagination =
+documentsIndexWithPagination : Maybe Uuid -> PaginationQueryString -> Route
+documentsIndexWithPagination mbQuestionnaireUuid pagination =
     DocumentsRoute (Common.Pages.Documents.Routes.IndexRoute mbQuestionnaireUuid pagination)
 
 
@@ -484,8 +484,8 @@ documentTemplatesIndex =
     DocumentTemplatesRoute (Common.Pages.DocumentTemplates.Routes.IndexRoute PaginationQueryString.empty)
 
 
-documentTemplatesIndexWithFilters : PaginationQueryFilters -> PaginationQueryString -> Route
-documentTemplatesIndexWithFilters _ pagination =
+documentTemplatesIndexWithPagination : PaginationQueryString -> Route
+documentTemplatesIndexWithPagination pagination =
     DocumentTemplatesRoute (Common.Pages.DocumentTemplates.Routes.IndexRoute pagination)
 
 
@@ -549,8 +549,8 @@ documentTemplateEditorsIndex =
     DocumentTemplateEditorsRoute (Common.Pages.DocumentTemplateEditors.Routes.IndexRoute PaginationQueryString.empty)
 
 
-documentTemplateEditorsIndexWithFilters : PaginationQueryFilters -> PaginationQueryString -> Route
-documentTemplateEditorsIndexWithFilters _ pagination =
+documentTemplateEditorsIndexWithPagination : PaginationQueryString -> Route
+documentTemplateEditorsIndexWithPagination pagination =
     DocumentTemplateEditorsRoute (Common.Pages.DocumentTemplateEditors.Routes.IndexRoute pagination)
 
 
@@ -631,8 +631,8 @@ kmEditorIndex =
     KMEditorRoute (Common.Pages.KMEditor.Routes.IndexRoute PaginationQueryString.empty)
 
 
-kmEditorIndexWithFilters : PaginationQueryFilters -> PaginationQueryString -> Route
-kmEditorIndexWithFilters _ pagination =
+kmEditorIndexWithPagination : PaginationQueryString -> Route
+kmEditorIndexWithPagination pagination =
     KMEditorRoute (Common.Pages.KMEditor.Routes.IndexRoute pagination)
 
 
@@ -685,8 +685,8 @@ knowledgeModelsIndex =
     KnowledgeModelsRoute (Common.Pages.KnowledgeModels.Routes.IndexRoute PaginationQueryString.empty)
 
 
-knowledgeModelsIndexWithFilters : PaginationQueryFilters -> PaginationQueryString -> Route
-knowledgeModelsIndexWithFilters _ pagination =
+knowledgeModelsIndexWithPagination : PaginationQueryString -> Route
+knowledgeModelsIndexWithPagination pagination =
     KnowledgeModelsRoute (Common.Pages.KnowledgeModels.Routes.IndexRoute pagination)
 
 
@@ -754,8 +754,8 @@ projectFilesIndex =
     ProjectFilesRoute (Common.Pages.ProjectFiles.Routes.IndexRoute PaginationQueryString.empty)
 
 
-projectFilesIndexWithFilters : PaginationQueryFilters -> PaginationQueryString -> Route
-projectFilesIndexWithFilters _ pagination =
+projectFilesIndexWithPagination : PaginationQueryString -> Route
+projectFilesIndexWithPagination pagination =
     ProjectFilesRoute (Common.Pages.ProjectFiles.Routes.IndexRoute pagination)
 
 
@@ -808,8 +808,8 @@ projectsDetailDocuments uuid =
     ProjectsRoute <| Common.Pages.Projects.Routes.DetailRoute uuid <| Common.Pages.Projects.Detail.Routes.Documents PaginationQueryString.empty
 
 
-projectsDetailDocumentsWithFilters : Uuid -> PaginationQueryFilters -> PaginationQueryString -> Route
-projectsDetailDocumentsWithFilters uuid _ pagination =
+projectsDetailDocumentsWithPagination : Uuid -> PaginationQueryString -> Route
+projectsDetailDocumentsWithPagination uuid pagination =
     ProjectsRoute <| Common.Pages.Projects.Routes.DetailRoute uuid <| Common.Pages.Projects.Detail.Routes.Documents pagination
 
 
@@ -818,8 +818,8 @@ projectsDetailDocumentsNew uuid mbEventUuid =
     ProjectsRoute <| Common.Pages.Projects.Routes.DetailRoute uuid <| Common.Pages.Projects.Detail.Routes.NewDocument mbEventUuid
 
 
-projectsDetailFilesWithFilters : Uuid -> PaginationQueryFilters -> PaginationQueryString -> Route
-projectsDetailFilesWithFilters uuid _ pagination =
+projectsDetailFilesWithPagination : Uuid -> PaginationQueryString -> Route
+projectsDetailFilesWithPagination uuid pagination =
     ProjectsRoute <| Common.Pages.Projects.Routes.DetailRoute uuid <| Common.Pages.Projects.Detail.Routes.Files pagination
 
 
