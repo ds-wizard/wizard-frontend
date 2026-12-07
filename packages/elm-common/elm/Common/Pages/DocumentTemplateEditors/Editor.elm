@@ -1777,20 +1777,32 @@ viewPublishModal appState model =
                             (gettext "Readme" appState.locale)
                             [ Markdown.view { headingOffset = 4 } draft.readme ]
                         ]
+
+                -- The server refuses a version it does not take (one not
+                -- higher than what is released); say so rather than just
+                -- stopping the spinner.
+                publishError =
+                    case model.publishing of
+                        Error message ->
+                            [ Alert.toHtml (Alert.danger message) ]
+
+                        _ ->
+                            []
             in
             Modal.confirm
                 { title = gettext "Publish document template" appState.locale
                 , open = model.publishOpen
                 , onClose = SetPublishOpen False
                 , body =
-                    Alert.toHtmlWithContent
-                        [ span []
-                            (String.formatHtml
-                                (gettext "Check the document template's metadata before publishing. You change them in %s." appState.locale)
-                                [ settingsLink ]
-                            )
-                        ]
-                        (Alert.info "")
+                    publishError
+                        ++ Alert.toHtmlWithContent
+                            [ span []
+                                (String.formatHtml
+                                    (gettext "Check the document template's metadata before publishing. You change them in %s." appState.locale)
+                                    [ settingsLink ]
+                                )
+                            ]
+                            (Alert.info "")
                         :: Card.viewWithTitleLevel 4
                             (gettext "Metadata" appState.locale)
                             [ DescriptionList.toHtml
