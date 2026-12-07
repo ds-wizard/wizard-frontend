@@ -1,4 +1,4 @@
-module Common.Pages.Tenants.Index exposing
+module Dsw.Pages.Tenants.Index exposing
     ( Model
     , Msg
     , init
@@ -8,9 +8,10 @@ module Common.Pages.Tenants.Index exposing
     , view
     )
 
-import Common.Api.Models.Tenant exposing (Tenant)
-import Common.Api.Models.TenantState as TenantState exposing (TenantState)
-import Common.Api.Tenants as TenantsApi
+{-| The tenants of the instance: a listing, filtered by whether a tenant is
+enabled and by its state, with a way to create one.
+-}
+
 import Common.Components.Listing as Listing
 import Common.Components.Timestamp as Timestamp
 import Common.Components.UserAvatar as UserAvatar
@@ -18,8 +19,11 @@ import Common.Data.AppState exposing (AppState)
 import Common.Data.PaginationQueryFilters as PaginationQueryFilters exposing (PaginationQueryFilters)
 import Common.Data.PaginationQueryString exposing (PaginationQueryString)
 import Common.Data.UpdateConfig exposing (UpdateConfig)
-import Common.Pages.Tenants.Routes exposing (indexRouteEnabledFilterId, indexRouteStatesFilterId)
-import Common.Routes as Routes
+import Dsw.Api.Models.Tenant exposing (Tenant)
+import Dsw.Api.Models.TenantState as TenantState exposing (TenantState)
+import Dsw.Api.Tenants as TenantsApi
+import Dsw.Pages.Tenants.Routes exposing (indexRouteEnabledFilterId, indexRouteStatesFilterId)
+import Dsw.Routes as Routes
 import Html exposing (Html)
 import String.Format as String
 import Ui.Badge as Badge
@@ -78,7 +82,7 @@ listingUpdateConfig cfg appState =
     , getError = "Unable to get tenants."
     , wrapMsg = cfg.wrapMsg << ListingMsg
     , logoutMsg = cfg.logoutMsg
-    , toUrl = \filters pqs -> Routes.toUrl appState (Routes.tenantsIndexWithFilters filters pqs)
+    , toUrl = \filters pqs -> Routes.toUrl (Routes.tenantsIndexWithFilters filters pqs)
     , key = appState.key
     , validateFilters = Nothing
     , searchFilters = []
@@ -94,7 +98,7 @@ view : AppState -> Model -> Html Msg
 view appState model =
     let
         createButton =
-            Button.linkPrimary "Create" (Routes.toUrl appState Routes.tenantsCreate)
+            Button.linkPrimary "Create" (Routes.toUrl Routes.tenantsCreate)
                 |> Button.withIcon (Icon.solid "fa-plus")
     in
     Listing.viewWith appState
@@ -167,7 +171,7 @@ listingItem appState tenant =
             Listing.item
                 { id = Uuid.toString tenant.uuid
                 , title =
-                    Link.link { label = tenant.name, url = Routes.toUrl appState (Routes.tenantsDetail tenant.uuid) }
+                    Link.link { label = tenant.name, url = Routes.toUrl (Routes.tenantsDetail tenant.uuid) }
                         |> Link.toHtml
                 , actionsLabel = String.format "Actions for %s" [ tenant.name ]
                 }

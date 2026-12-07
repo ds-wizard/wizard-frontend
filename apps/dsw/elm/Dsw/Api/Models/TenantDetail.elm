@@ -1,10 +1,13 @@
-module Common.Api.Models.TenantDetail exposing
+module Dsw.Api.Models.TenantDetail exposing
     ( TenantDetail
     , decoder
     )
 
-import Common.Api.Models.TenantState as TenantState exposing (TenantState)
+{-| One tenant, as its page shows it: with its URLs and admins.
+-}
+
 import Common.Api.Models.User as User exposing (User)
+import Dsw.Api.Models.TenantState as TenantState exposing (TenantState)
 import Json.Decode as D exposing (Decoder)
 import Json.Decode.Extra as D
 import Json.Decode.Pipeline as D

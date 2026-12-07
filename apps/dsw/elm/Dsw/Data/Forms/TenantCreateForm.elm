@@ -1,9 +1,12 @@
-module Common.Data.Forms.TenantCreateForm exposing
+module Dsw.Data.Forms.TenantCreateForm exposing
     ( TenantCreateForm
     , encode
     , init
     , validation
     )
+
+{-| A new tenant: its name and id, and its first user.
+-}
 
 import Common.Utils.Form.FormError exposing (FormError)
 import Form exposing (Form)

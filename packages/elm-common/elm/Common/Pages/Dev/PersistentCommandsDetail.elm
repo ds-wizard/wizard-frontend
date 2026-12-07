@@ -22,7 +22,6 @@ import Common.Data.AppState exposing (AppState)
 import Common.Data.NotFound as NotFound
 import Common.Data.UpdateConfig as UpdateConfig exposing (UpdateConfig)
 import Common.Pages.Dev.Components.PersistentCommandActions as PersistentCommandActions
-import Common.Routes as Routes
 import Common.Utils.JsonUtils as JsonUtils
 import Common.Utils.RequestHelpers as RequestHelpers
 import Common.Utils.TimeUtils as TimeUtils
@@ -261,15 +260,16 @@ sidePanelSections appState persistentCommand =
                 |> List.getAt 1
                 |> Maybe.withDefault ""
 
+        tenantName =
+            case appState.tenantUrl persistentCommand.tenant.uuid of
+                Just url ->
+                    Link.toHtml (Link.link { label = persistentCommand.tenant.name, url = url })
+
+                Nothing ->
+                    Html.text persistentCommand.tenant.name
+
         tenantItem =
-            ListItem.item
-                (Link.toHtml
-                    (Link.link
-                        { label = persistentCommand.tenant.name
-                        , url = Routes.toUrl appState (Routes.tenantsDetail persistentCommand.tenant.uuid)
-                        }
-                    )
-                )
+            ListItem.item tenantName
                 |> ListItem.withIcon
                     (ItemIcon.toHtml
                         (UserAvatar.tenant { name = persistentCommand.tenant.name, logoUrl = persistentCommand.tenant.logoUrl })

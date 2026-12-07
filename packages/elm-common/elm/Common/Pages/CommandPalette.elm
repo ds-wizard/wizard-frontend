@@ -229,11 +229,6 @@ creationPages reachable appState =
             (gettext "Application Translations" appState.locale)
             (Routes.settingsLocalesUpload UiLocales)
             (Feature.localesManage appState)
-        , page "create-tenant"
-            "Create Tenant"
-            "Tenants"
-            Routes.tenantsCreate
-            (Feature.tenants appState)
         , page "create-role"
             (gettext "Create Role" appState.locale)
             administration

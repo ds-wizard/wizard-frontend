@@ -4,11 +4,13 @@ module Dsw.Layouts.AppLayout exposing
     , destinations
     , misconfigured
     , mixedApp
+    , pageName
     , public
     )
 
 {-| The client's frame: `Common.Pages.Layout` with this client's
-navigation and its pages' names.
+navigation and its pages' names — `Common.Pages.Layout.pageName` for a shared
+page, and its own for the tenants.
 -}
 
 import Browser exposing (Document)
@@ -17,6 +19,9 @@ import Common.Data.AppState exposing (AppState)
 import Common.Data.Feature as Feature
 import Common.Pages.Layout as Layout
 import Common.Routes as Routes
+import Dsw.Data.Feature as DswFeature
+import Dsw.Pages.Tenants.Routes as TenantsRoutes
+import Dsw.Routes as DswRoutes
 import Gettext exposing (gettext)
 import Html exposing (Html)
 import Ui.Theme as Theme
@@ -33,7 +38,7 @@ type alias AppConfig msg =
     , openReportIssueMsg : msg
     , footerNotice : Maybe (Html msg)
     , overlays : List (Html msg)
-    , route : Routes.Route
+    , route : DswRoutes.Route
     }
 
 
@@ -51,8 +56,8 @@ layoutConfig appState config =
     , footerActions = []
     , sidePanel = Nothing
     , overlays = config.overlays
-    , title = Layout.pageName appState config.route
-    , currentUrl = Routes.toUrl appState config.route
+    , title = pageName appState config.route
+    , currentUrl = DswRoutes.toUrl config.route
     , context = Nothing
     , menu = menuEntries appState config.route
     , assignedComments = True
@@ -75,9 +80,29 @@ mixedApp appState config =
     Layout.mixedApp appState (layoutConfig appState config)
 
 
-public : AppState -> { route : Routes.Route, overlays : List (Html msg) } -> Html msg -> Document msg
+public : AppState -> { route : DswRoutes.Route, overlays : List (Html msg) } -> Html msg -> Document msg
 public appState config =
-    Layout.public appState { title = Layout.pageName appState config.route, overlays = config.overlays }
+    Layout.public appState { title = pageName appState config.route, overlays = config.overlays }
+
+
+{-| What a page is called, for its frame and the window's title.
+-}
+pageName : AppState -> DswRoutes.Route -> String
+pageName appState route =
+    case route of
+        DswRoutes.Shared sharedRoute ->
+            Layout.pageName appState sharedRoute
+
+        DswRoutes.Tenants tenantsRoute ->
+            case tenantsRoute of
+                TenantsRoutes.IndexRoute _ _ _ ->
+                    "Tenants"
+
+                TenantsRoutes.CreateRoute ->
+                    "Create Tenant"
+
+                TenantsRoutes.DetailRoute _ ->
+                    "Tenant"
 
 
 
@@ -85,12 +110,27 @@ public appState config =
 
 
 {-| Where the palette can take you: the navigation's own entries, so a page
-that is in one is in the other, with the permissions already applied.
+that is in one is in the other, with the permissions already applied, and
+creating a tenant, which the shared palette does not know.
 -}
 destinations : AppState -> List { id : String, label : String, section : String, url : String, leading : Maybe (Html Never) }
 destinations appState =
+    let
+        createTenant =
+            if DswFeature.tenants appState then
+                [ { id = "create-tenant"
+                  , label = "Create Tenant"
+                  , section = "Tenants"
+                  , url = DswRoutes.toUrl DswRoutes.tenantsCreate
+                  , leading = Nothing
+                  }
+                ]
+
+            else
+                []
+    in
     -- Nothing is the current page in a list of places to go.
-    AppFrame.destinations (menuEntries appState Routes.NotFoundRoute)
+    AppFrame.destinations (menuEntries appState (DswRoutes.Shared Routes.NotFoundRoute)) ++ createTenant
 
 
 {-| The navigation, as the wizard has it: the same entries, icons and
@@ -98,29 +138,40 @@ permissions. A group with no visible children is left out, and a group with one
 is shown as that one link under the group's icon, named by its `soloTitle` —
 "Knowledge Models" rather than "List", which means nothing on its own.
 -}
-menuEntries : AppState -> Routes.Route -> List (MenuEntry msg)
+menuEntries : AppState -> DswRoutes.Route -> List (MenuEntry msg)
 menuEntries appState route =
     let
+        sharedIs predicate =
+            Maybe.withDefault False (Maybe.map predicate (DswRoutes.shared route))
+
+        isTenantsIndex =
+            case route of
+                DswRoutes.Tenants (TenantsRoutes.IndexRoute _ _ _) ->
+                    True
+
+                _ ->
+                    False
+
         simpleItem entryId icon title targetRoute isActive isVisible =
             Layout.menuItem
                 { id = entryId
                 , icon = icon
                 , label = title
                 , url = Routes.toUrl appState targetRoute
-                , active = isActive route
+                , active = sharedIs isActive
                 , visible = isVisible
                 }
 
         groupEntry entryId icon title isActive items =
             Layout.menuGroup
-                { id = entryId, icon = icon, label = title, active = isActive route }
+                { id = entryId, icon = icon, label = title, active = sharedIs isActive }
                 (List.map
                     (\groupItem ->
                         { id = groupItem.id
                         , title = groupItem.title
                         , soloTitle = groupItem.soloTitle
                         , url = Routes.toUrl appState groupItem.route
-                        , active = groupItem.isActive route
+                        , active = sharedIs groupItem.isActive
                         , visible = groupItem.isVisible appState
                         }
                     )
@@ -129,7 +180,14 @@ menuEntries appState route =
     in
     List.concat
         [ simpleItem "dashboard" "fa-house" (gettext "Dashboard" appState.locale) Routes.dashboard Routes.isDashboard True
-        , simpleItem "tenants" "fa-server" "Tenants" Routes.tenantsIndex Routes.isTenantIndex (Feature.tenants appState)
+        , Layout.menuItem
+            { id = "tenants"
+            , icon = "fa-server"
+            , label = "Tenants"
+            , url = DswRoutes.toUrl DswRoutes.tenantsIndex
+            , active = isTenantsIndex
+            , visible = DswFeature.tenants appState
+            }
         , groupEntry "knowledge-models"
             "fa-sitemap"
             (gettext "Knowledge Models" appState.locale)

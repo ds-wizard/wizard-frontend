@@ -1,9 +1,12 @@
-module Common.Api.Models.Tenant exposing
+module Dsw.Api.Models.Tenant exposing
     ( Tenant
     , decoder
     )
 
-import Common.Api.Models.TenantState as TenantState exposing (TenantState)
+{-| A tenant in the list of the instance's tenants.
+-}
+
+import Dsw.Api.Models.TenantState as TenantState exposing (TenantState)
 import Json.Decode as D exposing (Decoder)
 import Json.Decode.Extra as D
 import Json.Decode.Pipeline as D

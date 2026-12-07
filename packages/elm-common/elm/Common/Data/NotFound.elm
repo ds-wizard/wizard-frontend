@@ -14,7 +14,6 @@ module Common.Data.NotFound exposing
     , project
     , resourcePage
     , role
-    , tenant
     , user
     )
 
@@ -149,13 +148,6 @@ user : Context a -> NotFound
 user appState =
     { message = gettext "The user you are looking for was not found." appState.locale
     , back = Just { label = gettext "Go to users" appState.locale, route = Routes.usersIndex }
-    }
-
-
-tenant : Context a -> NotFound
-tenant appState =
-    { message = gettext "The tenant you are looking for was not found." appState.locale
-    , back = Just { label = gettext "Go to tenants" appState.locale, route = Routes.tenantsIndex }
     }
 
 

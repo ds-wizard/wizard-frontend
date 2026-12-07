@@ -6,9 +6,11 @@ module Dsw exposing
 
 {-| The application: the wizard, on the design system.
 
-The admin center's shape. Every feature is a router in
-`Dsw.Pages.<Feature>` with the same seven functions (§3.1a), and this module is
-the only place that knows all of them — it initializes the page for a route,
+The admin center's shape. Its addresses are `Dsw.Routes`: the
+shared pages (`Common.Routes.Route`), which `Dsw.Pages.Shared` mounts, and its
+own, the tenants (`Dsw.Pages.Tenants`). Every feature is a router with the same
+seven functions (§3.1a), and this module is the only place that knows all of
+them — it initializes the page for a route,
 routes messages and subscriptions to it, draws it in the right frame and asks it
 whether leaving is safe. Nothing below this module imports its `Msg`: pages
 reach the application through `Common.Data.UpdateConfig`.
@@ -31,7 +33,7 @@ because nothing is left behind (`isInPageJump`). A change within the same listin
 page of results — keeps focus where it is, because the page did not change. The
 very first route is not focused: a page that has just loaded starts at the top
 of the document, as every other page on the web does. The exception is a page
-that creates something (`Routes.isCreateRoute`): it has one job, which starts
+that creates something (`Dsw.Routes.isCreateRoute`): it has one job, which starts
 with typing, so it opens on its first field — on the first route too
 (`Common.Components.Form.focusFirstField`).
 
@@ -79,7 +81,11 @@ import Dsw.Data.ClientDefaults as ClientDefaults
 import Dsw.Data.GuideLinks as DswGuideLinks
 import Dsw.Data.RequestParams as RequestParams
 import Dsw.Layouts.AppLayout as AppLayout
-import Dsw.Pages as Router
+import Dsw.Pages.Shared as Router
+import Dsw.Pages.Tenants as Tenants
+import Dsw.Pages.Tenants.Routes as TenantsRoutes
+import Dsw.Routes as DswRoutes
+import Gettext exposing (gettext)
 import Html
 import Json.Decode as D
 import List.Extra as List
@@ -113,7 +119,7 @@ main =
 
 type alias Model =
     { appState : AppState
-    , route : Routes.Route
+    , route : DswRoutes.Route
     , frame : AppFrame.Model
     , aboutModal : AboutModal.Model
     , reportIssueOpen : Bool
@@ -146,6 +152,7 @@ type alias Model =
     , urlFragment : Maybe String
     , pages :
         { shared : Router.Model
+        , tenants : Tenants.Model
         }
     }
 
@@ -174,6 +181,7 @@ init flags url key =
         appState =
             { initialAppState
                 | requestParams = RequestParams.requestParams
+                , tenantUrl = Just << DswRoutes.toUrl << DswRoutes.tenantsDetail
                 , clientDefaults = ClientDefaults.clientDefaults
                 , guideLinks = GuideLinks.merge initialAppState.guideLinks DswGuideLinks.default
                 , config = BootstrapConfig.withDefaultAppTitle "DS Wizard" initialAppState.config
@@ -189,7 +197,7 @@ init flags url key =
 
         model =
             { appState = appState
-            , route = Routes.NotFoundRoute
+            , route = DswRoutes.Shared Routes.NotFoundRoute
             , frame =
                 AppFrame.init
                     { collapsed = appState.session.sidebarCollapsed
@@ -207,6 +215,7 @@ init flags url key =
             , urlFragment = Nothing
             , pages =
                 { shared = Router.initialModel appState
+                , tenants = Tenants.initialModel appState
                 }
             }
 
@@ -219,10 +228,10 @@ init flags url key =
                     -- A former address is decided on as the page it is now;
                     -- the address itself is replaced on arrival (`OnUrlChange`).
                     originalRoute =
-                        Routes.parse appState (Maybe.withDefault url (FormerAddress.toCurrent url))
+                        DswRoutes.parse appState (Maybe.withDefault url (FormerAddress.toCurrent url))
                 in
                 Cmd.batch
-                    [ decideInitialRoute model url (Routes.routeIfAllowed appState originalRoute) originalRoute
+                    [ decideInitialRoute model url (DswRoutes.routeIfAllowed appState originalRoute) originalRoute
                     , setThemeCmd appState
                     , TimeUtils.getTime OnTime
                     , TimeUtils.getTimeZone OnTimeZone
@@ -262,14 +271,14 @@ in). Project and knowledge model pages that may be public are shown to anyone
 and decide for themselves. Everything else needs a session, and without one the
 user is sent to log in and brought back afterwards.
 -}
-decideInitialRoute : Model -> Url -> Routes.Route -> Routes.Route -> Cmd Msg
+decideInitialRoute : Model -> Url -> DswRoutes.Route -> DswRoutes.Route -> Cmd Msg
 decideInitialRoute model location route originalRoute =
     let
         dispatchUrlChange =
             Task.perform OnUrlChange (Task.succeed location)
     in
-    case route of
-        Routes.PublicRoute subroute ->
+    case DswRoutes.shared route of
+        Just (Routes.PublicRoute subroute) ->
             case ( userLoggedIn model, subroute ) of
                 ( _, PublicRoutes.OpenIdCallback _ _ _ _ _ ) ->
                     dispatchUrlChange
@@ -280,19 +289,19 @@ decideInitialRoute model location route originalRoute =
                 _ ->
                     dispatchUrlChange
 
-        Routes.ProjectsRoute (ProjectsRoutes.DetailRoute _ _) ->
+        Just (Routes.ProjectsRoute (ProjectsRoutes.DetailRoute _ _)) ->
             dispatchUrlChange
 
-        Routes.ProjectsRoute (ProjectsRoutes.FileDownloadRoute _ _) ->
+        Just (Routes.ProjectsRoute (ProjectsRoutes.FileDownloadRoute _ _)) ->
             dispatchUrlChange
 
-        Routes.KnowledgeModelsRoute (KnowledgeModelsRoutes.DetailRoute _ _) ->
+        Just (Routes.KnowledgeModelsRoute (KnowledgeModelsRoutes.DetailRoute _ _)) ->
             dispatchUrlChange
 
-        Routes.KnowledgeModelsRoute (KnowledgeModelsRoutes.PreviewRoute _ _) ->
+        Just (Routes.KnowledgeModelsRoute (KnowledgeModelsRoutes.PreviewRoute _ _)) ->
             dispatchUrlChange
 
-        Routes.KnowledgeModelsRoute (KnowledgeModelsRoutes.ResourcePageRoute _ _) ->
+        Just (Routes.KnowledgeModelsRoute (KnowledgeModelsRoutes.ResourcePageRoute _ _)) ->
             dispatchUrlChange
 
         _ ->
@@ -300,7 +309,7 @@ decideInitialRoute model location route originalRoute =
                 dispatchUrlChange
 
             else
-                Routes.cmdNavigateToLogin model.appState (Just (Routes.toUrl model.appState originalRoute))
+                Routes.cmdNavigateToLogin model.appState (Just (DswRoutes.toUrl originalRoute))
 
 
 userLoggedIn : Model -> Bool
@@ -326,7 +335,7 @@ isInPageJump : Model -> Url -> Bool
 isInPageJump model url =
     model.navigated
         && (Maybe.isJust url.fragment || Maybe.isJust model.urlFragment)
-        && (Routes.routeIfAllowed model.appState (Routes.parse model.appState url) == model.route)
+        && (DswRoutes.routeIfAllowed model.appState (DswRoutes.parse model.appState url) == model.route)
 
 
 {-| A link into the API — a download, say — leaves the client even though it is
@@ -337,7 +346,7 @@ isApiUrl appState url =
     String.startsWith appState.apiUrl (Url.toString url)
 
 
-setRoute : Routes.Route -> Model -> Model
+setRoute : DswRoutes.Route -> Model -> Model
 setRoute route model =
     { model | route = route }
 
@@ -404,6 +413,7 @@ type Msg
     | TourDone String
     | TourPutCompleted
     | PagesSharedMsg Router.Msg
+    | PagesTenantsMsg Tenants.Msg
 
 
 updateConfig : (pageMsg -> Msg) -> UpdateConfig pageMsg Msg
@@ -487,7 +497,7 @@ update msg model =
                             ( model, Navigation.pushUrl model.appState.key (Url.toString url) )
 
                         else if not (isApiUrl model.appState url) then
-                            case isGuarded (Just (Routes.parse model.appState url)) model of
+                            case isGuarded (Just (DswRoutes.parse model.appState url)) model of
                                 Just guardMsg ->
                                     ( model, Window.alert guardMsg )
 
@@ -681,6 +691,16 @@ update msg model =
                 in
                 ( setSeed seed { model | pages = { pages | shared = pageModel } }, pageCmd )
 
+            PagesTenantsMsg pageMsg ->
+                let
+                    ( seed, pageModel, pageCmd ) =
+                        Tenants.update (updateConfig PagesTenantsMsg) model.appState pageMsg model.pages.tenants
+
+                    pages =
+                        model.pages
+                in
+                ( setSeed seed { model | pages = { pages | tenants = pageModel } }, pageCmd )
+
 
 {-| The page of a new address.
 -}
@@ -702,7 +722,7 @@ onUrlChange url model =
     else
         let
             nextRoute =
-                Routes.routeIfAllowed model.appState (Routes.parse model.appState url)
+                DswRoutes.routeIfAllowed model.appState (DswRoutes.parse model.appState url)
 
             originalRoute =
                 model.route
@@ -714,13 +734,13 @@ onUrlChange url model =
                 setRoute nextRoute { model | notFound = Nothing, notAllowed = False, navigated = True, navigationId = navigationId, urlFragment = url.fragment }
 
             sameListing =
-                Routes.isSameListingRoute originalRoute nextRoute
+                DswRoutes.isSameListingRoute originalRoute nextRoute
 
             focusCmd =
                 if Maybe.isJust url.fragment then
                     Cmd.batch [ CommonForm.cancelFocusFirstField, AppShell.focusFragment NoOp url.fragment ]
 
-                else if Routes.isCreateRoute nextRoute && originalRoute /= nextRoute then
+                else if DswRoutes.isCreateRoute nextRoute && originalRoute /= nextRoute then
                     -- A create page opens on its first field, the very
                     -- first route included.
                     CommonForm.focusFirstField
@@ -800,7 +820,7 @@ updateNewsModal newsModalMsg model =
     let
         dashboardTourActive =
             model.appState.config.features.toursEnabled
-                && (model.route == Routes.DashboardRoute)
+                && (model.route == DswRoutes.Shared Routes.DashboardRoute)
                 && List.notMember TourId.dashboard model.appState.config.tours
 
         ( newsModal, newsModalCmd ) =
@@ -824,20 +844,35 @@ initPage model =
     let
         pages =
             model.pages
-
-        ( pageModel, pageCmd ) =
-            Router.init model.appState model.route model.pages.shared
     in
-    ( { model | pages = { pages | shared = pageModel } }, Cmd.map PagesSharedMsg pageCmd )
+    case model.route of
+        DswRoutes.Shared route ->
+            let
+                ( pageModel, pageCmd ) =
+                    Router.init model.appState route model.pages.shared
+            in
+            ( { model | pages = { pages | shared = pageModel } }, Cmd.map PagesSharedMsg pageCmd )
+
+        DswRoutes.Tenants route ->
+            let
+                ( pageModel, pageCmd ) =
+                    Tenants.init model.appState model.pages.tenants route
+            in
+            ( { model | pages = { pages | tenants = pageModel } }, Cmd.map PagesTenantsMsg pageCmd )
 
 
 {-| Whether the page being left has unsaved changes. `mbNextRoute` is where the
 user is going, for a page that cares — the project detail holds them only while
 its changes are saving and they are leaving the project.
 -}
-isGuarded : Maybe Routes.Route -> Model -> Maybe String
+isGuarded : Maybe DswRoutes.Route -> Model -> Maybe String
 isGuarded mbNextRoute model =
-    Router.isGuarded model.appState mbNextRoute model.route model.pages.shared
+    case model.route of
+        DswRoutes.Shared route ->
+            Router.isGuarded model.appState (Maybe.andThen DswRoutes.shared mbNextRoute) route model.pages.shared
+
+        DswRoutes.Tenants route ->
+            Tenants.isGuarded model.appState route model.pages.tenants
 
 
 
@@ -848,7 +883,12 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     let
         pageSubscriptions =
-            Sub.map PagesSharedMsg (Router.subscriptions model.appState model.route model.pages.shared)
+            case model.route of
+                DswRoutes.Shared route ->
+                    Sub.map PagesSharedMsg (Router.subscriptions model.appState route model.pages.shared)
+
+                DswRoutes.Tenants route ->
+                    Sub.map PagesTenantsMsg (Tenants.subscriptions model.appState route model.pages.tenants)
 
         -- Ticks every second only while the countdown is on screen.
         sessionSubscriptions =
@@ -899,12 +939,24 @@ windowTitle : Model -> String
 windowTitle model =
     if model.navigated then
         Layout.documentTitle model.appState
-            (Maybe.withDefault (Layout.pageName model.appState model.route)
-                (Router.entityName model.appState model.pages.shared model.route)
+            (Maybe.withDefault (AppLayout.pageName model.appState model.route)
+                (entityName model)
             )
 
     else
         LookAndFeelConfig.getAppTitle model.appState.config.lookAndFeel
+
+
+{-| The name of what the page is about, once it has arrived.
+-}
+entityName : Model -> Maybe String
+entityName model =
+    case model.route of
+        DswRoutes.Shared route ->
+            Router.entityName model.appState model.pages.shared route
+
+        DswRoutes.Tenants route ->
+            Tenants.entityName model.pages.tenants route
 
 
 viewApp : Model -> Document Msg
@@ -917,7 +969,7 @@ viewApp model =
             Session.exists appState.session
 
         logoutToLoginMsg =
-            AuthLogoutToLogin (Just (Routes.toUrl appState model.route))
+            AuthLogoutToLogin (Just (DswRoutes.toUrl model.route))
 
         support =
             appState.config.support
@@ -997,7 +1049,7 @@ viewApp model =
         Just value ->
             Page.notFoundEntity appState
                 { message = value.message
-                , back = NotFound.back appState value
+                , back = notFoundBack appState model.route value
                 }
                 |> AppLayout.mixedApp appState appConfig
 
@@ -1010,6 +1062,21 @@ viewApp model =
 
             else
                 viewRoute model appState appConfig
+
+
+{-| Where the Not Found page of a thing leads: as `NotFound.back` says, but
+for one of this client's own pages, whose list `NotFound` cannot name.
+-}
+notFoundBack : AppState -> DswRoutes.Route -> NotFound -> { label : String, url : String }
+notFoundBack appState route value =
+    case ( value.back, route ) of
+        ( Nothing, DswRoutes.Tenants (TenantsRoutes.DetailRoute _) ) ->
+            { label = gettext "Go to tenants" appState.locale
+            , url = DswRoutes.toUrl DswRoutes.tenantsIndex
+            }
+
+        _ ->
+            NotFound.back appState value
 
 
 {-| Where the Not Allowed page leads: the dashboard for someone signed in, and
@@ -1031,11 +1098,16 @@ branch below knowing about it.
 viewRoute : Model -> AppState -> AppLayout.AppConfig Msg -> Document Msg
 viewRoute model appState appConfig =
     case model.route of
-        Routes.NotAllowedRoute ->
+        DswRoutes.Shared Routes.NotAllowedRoute ->
             Page.notAllowed appState { homeUrl = notAllowedHomeUrl appState }
                 |> AppLayout.mixedApp appState appConfig
 
-        route ->
+        DswRoutes.Tenants route ->
+            Tenants.view appState route model.pages.tenants
+                |> Html.map PagesTenantsMsg
+                |> AppLayout.app appState appConfig
+
+        DswRoutes.Shared route ->
             case Router.view appState route model.pages.shared of
                 Just content ->
                     let

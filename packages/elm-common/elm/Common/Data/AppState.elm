@@ -83,6 +83,10 @@ type alias AppState =
     , reachable : Routes.Route -> Bool
     , requestParams : RequestParams
 
+    -- Where the client shows a tenant, if it has a page for one: elsewhere a
+    -- tenant is named without a link.
+    , tenantUrl : Uuid -> Maybe String
+
     -- Whether the user is a member of the workspace they are in. False only
     -- where an application lets someone into a workspace through their role in
     -- the organization; what they create there is then not theirs as a
@@ -204,6 +208,7 @@ init flagsValue key =
       , toUrlIn = \_ -> Routes.toPath
       , reachable = always True
       , requestParams = Params.none
+      , tenantUrl = always Nothing
       , workspaceMember = True
       , workspaceUuid = Nothing
       , ownerBadge = always Nothing

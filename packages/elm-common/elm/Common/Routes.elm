@@ -47,7 +47,6 @@ module Common.Routes exposing
     , isSameListingRoute
     , isSettingsRoute
     , isSettingsSubroute
-    , isTenantIndex
     , isUserGroupsSubroute
     , isUsersIndex
     , kmEditorCreate
@@ -113,10 +112,6 @@ module Common.Routes exposing
     , settingsRoleCreate
     , settingsRoleDetail
     , settingsRoles
-    , tenantsCreate
-    , tenantsDetail
-    , tenantsIndex
-    , tenantsIndexWithFilters
     , toPath
     , toUrl
     , toUrlIn
@@ -166,7 +161,6 @@ import Common.Pages.Projects.Detail.Routes
 import Common.Pages.Projects.Routes
 import Common.Pages.Public.Routes
 import Common.Pages.Settings.Routes
-import Common.Pages.Tenants.Routes
 import Common.Pages.UserGroups.Routes
 import Common.Pages.Users.Edit.Routes as UserEditRoute
 import Common.Pages.Users.Routes
@@ -193,7 +187,6 @@ type Route
     | ProjectFilesRoute Common.Pages.ProjectFiles.Routes.Route
     | PublicRoute Common.Pages.Public.Routes.Route
     | SettingsRoute Common.Pages.Settings.Routes.Route
-    | TenantsRoute Common.Pages.Tenants.Routes.Route
     | UsersRoute Common.Pages.Users.Routes.Route
     | NotAllowedRoute
     | NotFoundRoute
@@ -253,9 +246,6 @@ isCreateRoute route =
             True
 
         SettingsRoute Common.Pages.Settings.Routes.RoleCreateRoute ->
-            True
-
-        TenantsRoute Common.Pages.Tenants.Routes.CreateRoute ->
             True
 
         UsersRoute Common.Pages.Users.Routes.CreateRoute ->
@@ -342,7 +332,6 @@ isSameDocumentTemplateDetail originalRoute nextRoute =
 listingRouteMatchers : List (Route -> Bool)
 listingRouteMatchers =
     [ isCommentsIndex
-    , isTenantIndex
     , isDocumentsIndex
     , isDocumentTemplateEditorsIndex
     , isDocumentTemplatesIndex
@@ -1025,44 +1014,6 @@ settingsPluginSettings pluginUuid =
 
 
 
--- Tenants
-
-
-tenantsCreate : Route
-tenantsCreate =
-    TenantsRoute Common.Pages.Tenants.Routes.CreateRoute
-
-
-tenantsDetail : Uuid -> Route
-tenantsDetail =
-    TenantsRoute << Common.Pages.Tenants.Routes.DetailRoute
-
-
-tenantsIndex : Route
-tenantsIndex =
-    TenantsRoute (Common.Pages.Tenants.Routes.IndexRoute PaginationQueryString.empty Nothing Nothing)
-
-
-tenantsIndexWithFilters : PaginationQueryFilters -> PaginationQueryString -> Route
-tenantsIndexWithFilters filters pagination =
-    TenantsRoute
-        (Common.Pages.Tenants.Routes.IndexRoute pagination
-            (PaginationQueryFilters.getValue Common.Pages.Tenants.Routes.indexRouteEnabledFilterId filters)
-            (PaginationQueryFilters.getValue Common.Pages.Tenants.Routes.indexRouteStatesFilterId filters)
-        )
-
-
-isTenantIndex : Route -> Bool
-isTenantIndex route =
-    case route of
-        TenantsRoute (Common.Pages.Tenants.Routes.IndexRoute _ _ _) ->
-            True
-
-        _ ->
-            False
-
-
-
 -- Users
 
 
@@ -1238,7 +1189,6 @@ matchers appState =
 
         parsers =
             Common.Pages.Dev.Routes.parsers DevRoute
-                ++ Common.Pages.Tenants.Routes.parsers TenantsRoute
                 ++ Common.Pages.Documents.Routes.parsers DocumentsRoute
                 ++ Common.Pages.DocumentTemplateEditors.Routes.parsers DocumentTemplateEditorsRoute
                 ++ Common.Pages.DocumentTemplates.Routes.parsers DocumentTemplatesRoute
@@ -1311,9 +1261,6 @@ isAllowed route appState =
 
         SettingsRoute settingsRoute ->
             Common.Pages.Settings.Routes.isAllowed settingsRoute appState
-
-        TenantsRoute _ ->
-            Common.Pages.Tenants.Routes.isAllowed appState
 
         UsersRoute usersRoute ->
             Common.Pages.Users.Routes.isAllowed usersRoute appState
@@ -1406,9 +1353,6 @@ toPath route =
 
                 SettingsRoute settingsRoute ->
                     Common.Pages.Settings.Routes.toUrl settingsRoute
-
-                TenantsRoute tenantsRoute ->
-                    Common.Pages.Tenants.Routes.toUrl tenantsRoute
 
                 UsersRoute usersRoute ->
                     Common.Pages.Users.Routes.toUrl usersRoute
