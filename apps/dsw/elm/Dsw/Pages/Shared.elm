@@ -1,4 +1,4 @@
-module Dsw.Pages exposing
+module Dsw.Pages.Shared exposing
     ( Frame(..)
     , Model
     , Msg
@@ -12,9 +12,10 @@ module Dsw.Pages exposing
     , view
     )
 
-{-| The client's pages: each shared page, mounted once.
+{-| The shared pages this client mounts: each one once. Its own pages, the
+tenants, are `Dsw.Pages.Tenants`, beside these.
 
-`Dsw.elm` hands a route here. This module initializes its page, routes its
+`Dsw.elm` hands a shared route here. This module initializes its page, routes its
 messages and subscriptions, draws it and asks it whether leaving is safe, with
 the feature-router contract, and says which frame a
 page goes in. Every page is mounted as it comes (`RowPolicy.default`): this
@@ -41,7 +42,6 @@ import Common.Pages.ProjectFiles as ProjectFiles
 import Common.Pages.Projects as Projects
 import Common.Pages.Public as Public
 import Common.Pages.Settings as Settings
-import Common.Pages.Tenants as Tenants
 import Common.Pages.UserGroups as UserGroups
 import Common.Pages.Users as Users
 import Common.Routes as Routes
@@ -64,7 +64,6 @@ type alias Model =
     , projects : Projects.Model
     , public : Public.Model
     , settings : Settings.Model
-    , tenants : Tenants.Model
     , users : Users.Model
     }
 
@@ -84,7 +83,6 @@ type Msg
     | ProjectsMsg Projects.Msg
     | PublicMsg Public.Msg
     | SettingsMsg Settings.Msg
-    | TenantsMsg Tenants.Msg
     | UsersMsg Users.Msg
 
 
@@ -133,7 +131,6 @@ initialModel appState =
     , projects = Projects.initialModel appState
     , public = Public.initialModel appState
     , settings = Settings.initialModel appState
-    , tenants = Tenants.initialModel appState
     , users = Users.initialModel appState
     }
 
@@ -246,13 +243,6 @@ init appState sharedRoute model =
             in
             ( { model | users = pageModel }, Cmd.map UsersMsg pageCmd )
 
-        Routes.TenantsRoute route ->
-            let
-                ( pageModel, pageCmd ) =
-                    Tenants.init appState model.tenants route
-            in
-            ( { model | tenants = pageModel }, Cmd.map TenantsMsg pageCmd )
-
         _ ->
             ( model, Cmd.none )
 
@@ -358,13 +348,6 @@ update cfg appState msg model =
             in
             ( seed, { model | settings = pageModel }, pageCmd )
 
-        TenantsMsg pageMsg ->
-            let
-                ( seed, pageModel, pageCmd ) =
-                    Tenants.update (UpdateConfig.map TenantsMsg cfg) appState pageMsg model.tenants
-            in
-            ( seed, { model | tenants = pageModel }, pageCmd )
-
         UsersMsg pageMsg ->
             let
                 ( seed, pageModel, pageCmd ) =
@@ -421,9 +404,6 @@ subscriptions appState sharedRoute model =
         Routes.UsersRoute route ->
             Sub.map UsersMsg (Users.subscriptions appState route model.users)
 
-        Routes.TenantsRoute route ->
-            Sub.map TenantsMsg (Tenants.subscriptions appState route model.tenants)
-
         _ ->
             Sub.none
 
@@ -477,9 +457,6 @@ view appState sharedRoute model =
 
         Routes.UsersRoute route ->
             Just (Html.map UsersMsg (Users.view appState route model.users))
-
-        Routes.TenantsRoute route ->
-            Just (Html.map TenantsMsg (Tenants.view appState route model.tenants))
 
         _ ->
             Nothing
@@ -536,9 +513,6 @@ isGuarded appState mbNextRoute sharedRoute model =
         Routes.UsersRoute route ->
             Users.isGuarded appState route model.users
 
-        Routes.TenantsRoute route ->
-            Tenants.isGuarded appState route model.tenants
-
         _ ->
             Nothing
 
@@ -572,9 +546,6 @@ entityName appState model sharedRoute =
 
         Routes.UsersRoute route ->
             Users.entityName model.users route
-
-        Routes.TenantsRoute route ->
-            Tenants.entityName model.tenants route
 
         _ ->
             Nothing

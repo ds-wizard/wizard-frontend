@@ -1,9 +1,12 @@
-module Common.Data.Forms.TenantLimitsForm exposing
+module Dsw.Data.Forms.TenantLimitsForm exposing
     ( TenantLimitsForm
     , encode
     , init
     , validation
     )
+
+{-| A tenant's limits, starting from those its usage says.
+-}
 
 import Common.Api.Models.Usage exposing (Usage)
 import Common.Utils.Form.Field as Field

@@ -60,7 +60,6 @@ import Common.Pages.Projects.Routes as ProjectsRoutes
 import Common.Pages.Public.Layout as PublicLayout
 import Common.Pages.Public.Routes as PublicRoutes
 import Common.Pages.Settings.Routes as SettingsRoutes
-import Common.Pages.Tenants.Routes as TenantsRoutes
 import Common.Pages.UserGroups.Routes as UserGroupsRoutes
 import Common.Pages.Users.Edit.Routes as UserEditRoutes
 import Common.Pages.Users.Routes as UsersRoutes
@@ -351,17 +350,6 @@ pageName appState route =
 
                             ( _, SettingsRoutes.LocalesRegistryPage ) ->
                                 gettext "Import from Registry" l
-
-        Routes.TenantsRoute tenantsRoute ->
-            case tenantsRoute of
-                TenantsRoutes.IndexRoute _ _ _ ->
-                    "Tenants"
-
-                TenantsRoutes.CreateRoute ->
-                    "Create Tenant"
-
-                TenantsRoutes.DetailRoute _ ->
-                    "Tenant"
 
         Routes.UsersRoute usersRoute ->
             case usersRoute of

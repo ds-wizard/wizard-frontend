@@ -1,4 +1,4 @@
-module Common.Pages.Tenants.Create exposing
+module Dsw.Pages.Tenants.Create exposing
     ( Model
     , Msg
     , init
@@ -8,19 +8,23 @@ module Common.Pages.Tenants.Create exposing
     , view
     )
 
+{-| Creating a tenant: its name and id, and its first user. The id is
+suggested from the name.
+-}
+
 import ActionResult exposing (ActionResult(..))
 import Common.Api.ApiError as ApiError exposing (ApiError)
-import Common.Api.Tenants as TenantsApi
 import Common.Components.Form as FormLayout
 import Common.Components.Form.Field as Field
 import Common.Data.AppState exposing (AppState)
-import Common.Data.Forms.TenantCreateForm as TenantCreateForm exposing (TenantCreateForm)
 import Common.Data.UpdateConfig exposing (UpdateConfig)
 import Common.Ports.Window as Window
-import Common.Routes as Routes
 import Common.Utils.Form as FormUtils
 import Common.Utils.Form.FormError exposing (FormError)
 import Common.Utils.RequestHelpers as RequestHelpers
+import Dsw.Api.Tenants as TenantsApi
+import Dsw.Data.Forms.TenantCreateForm as TenantCreateForm exposing (TenantCreateForm)
+import Dsw.Routes as Routes
 import Form exposing (Form)
 import Form.Field
 import Html exposing (Html)
@@ -57,7 +61,7 @@ update : UpdateConfig Msg msg -> AppState -> Msg -> Model -> ( Model, Cmd msg )
 update cfg appState msg model =
     case msg of
         Cancel ->
-            ( model, Window.historyBack (Routes.toUrl appState Routes.tenantsIndex) )
+            ( model, Window.historyBack (Routes.toUrl Routes.tenantsIndex) )
 
         FormMsg formMsg ->
             handleForm cfg appState formMsg model
@@ -65,7 +69,7 @@ update cfg appState msg model =
         PostTenantComplete result ->
             case result of
                 Ok _ ->
-                    ( model, Routes.navigate appState Routes.tenantsIndex )
+                    ( model, Routes.navigate appState.key Routes.tenantsIndex )
 
                 Err error ->
                     ( { model

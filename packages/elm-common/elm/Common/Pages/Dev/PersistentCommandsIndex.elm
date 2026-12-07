@@ -223,11 +223,12 @@ listingItem appState persistentCommand =
                 }
 
         tenantFragment =
-            Link.link
-                { label = persistentCommand.tenant.name
-                , url = Routes.toUrl appState (Routes.tenantsDetail persistentCommand.tenant.uuid)
-                }
-                |> Link.toHtml
+            case appState.tenantUrl persistentCommand.tenant.uuid of
+                Just url ->
+                    Link.toHtml (Link.link { label = persistentCommand.tenant.name, url = url })
+
+                Nothing ->
+                    Html.text persistentCommand.tenant.name
 
         createdByFragment =
             case persistentCommand.createdBy of

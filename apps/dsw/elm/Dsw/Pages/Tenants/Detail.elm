@@ -1,45 +1,28 @@
-module Common.Pages.Tenants.Detail exposing
-    ( Extension
-    , Model
+module Dsw.Pages.Tenants.Detail exposing
+    ( Model
     , Msg
-    , Server
     , entityName
-    , gotTenant
-    , gotUsage
     , init
     , initialModel
     , subscriptions
     , update
-    , updateWith
     , view
-    , viewWith
     )
 
-{-| One tenant: its usage and limits, its URLs and admins, and editing it.
+{-| One tenant of the instance: its usage and limits, its URLs and admins, and
+editing it and its limits.
 
 The tenant and its usage are two requests, loaded side by side: a
 usage that cannot be had says so where the usage would be, and the tenant is
 shown all the same.
 
-A client can show the same page with more on it. None of that is here: it
-keeps its own state beside this page's and hands in what to
-draw, as data: `viewWith` takes the extra content (`Extension`), and
-`gotTenant` and `gotUsage` let it load the tenant and the usage itself, together
-with its own fields of the same responses, and give this page its part.
-`updateWith` takes how its server differs (`Server`): how the tenant and the
-usage are loaded again after a save, and the fields it takes beside the form's
-when the tenant is changed.
-
 -}
 
 import ActionResult exposing (ActionResult(..))
 import Common.Api.ApiError as ApiError exposing (ApiError)
-import Common.Api.Models.TenantDetail exposing (TenantDetail)
-import Common.Api.Models.TenantState as TenantState exposing (TenantState)
 import Common.Api.Models.Usage exposing (Usage)
 import Common.Api.Models.User as User exposing (User)
-import Common.Api.Request exposing (ToMsg)
-import Common.Api.Tenants as TenantsApi
+import Common.Api.Tenants as CommonTenantsApi
 import Common.Components.DetailPage as DetailPage
 import Common.Components.Form as FormLayout
 import Common.Components.Form.Field as Field
@@ -47,18 +30,21 @@ import Common.Components.Page as Page
 import Common.Components.UsageTable as UsageTable
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState exposing (AppState)
-import Common.Data.Forms.TenantEditForm as TenantEditForm exposing (TenantEditForm)
-import Common.Data.Forms.TenantLimitsForm as TenantLimitsForm exposing (TenantLimitsForm)
-import Common.Data.NotFound as NotFound
+import Common.Data.NotFound exposing (NotFound)
 import Common.Data.UpdateConfig as UpdateConfig exposing (UpdateConfig)
 import Common.Data.UuidOrCurrent as UuidOrCurrent
 import Common.Utils.Form as FormUtils
 import Common.Utils.Form.FormError exposing (FormError)
 import Common.Utils.RequestHelpers as RequestHelpers
 import Common.Utils.TimeUtils as TimeUtils
+import Dsw.Api.Models.TenantDetail exposing (TenantDetail)
+import Dsw.Api.Models.TenantState as TenantState exposing (TenantState)
+import Dsw.Api.Tenants as TenantsApi
+import Dsw.Data.Forms.TenantEditForm as TenantEditForm exposing (TenantEditForm)
+import Dsw.Data.Forms.TenantLimitsForm as TenantLimitsForm exposing (TenantLimitsForm)
 import Form exposing (Form)
+import Gettext exposing (gettext)
 import Html exposing (Html, div)
-import Json.Encode as E
 import Maybe.Extra as Maybe
 import Ui.Alert as Alert
 import Ui.Badge as Badge
@@ -117,37 +103,23 @@ init appState uuid =
     ( initialModel appState uuid
     , Cmd.batch
         [ TenantsApi.getTenant appState uuid GetTenantComplete
-        , TenantsApi.getTenantUsage appState (UuidOrCurrent.uuid uuid) GetUsageComplete
+        , getUsage appState uuid
         ]
     )
 
 
-{-| How a server differs from the one this page expects: how the tenant and
-its usage are loaded, and the fields it takes beside the form's when the tenant
-is changed, as they are now.
+{-| What the shell says when the tenant is not there. The way out to the list
+of tenants is the shell's to add (`Dsw.elm`): `back` names only shared pages.
 -}
-type alias Server =
-    { getTenant : ToMsg TenantDetail Msg -> Cmd Msg
-    , getUsage : ToMsg Usage Msg -> Cmd Msg
-    , editFields : List ( String, E.Value )
-    }
-
-
-defaultServer : AppState -> Uuid -> Server
-defaultServer appState uuid =
-    { getTenant = TenantsApi.getTenant appState uuid
-    , getUsage = TenantsApi.getTenantUsage appState (UuidOrCurrent.uuid uuid)
-    , editFields = []
+notFound : AppState -> NotFound
+notFound appState =
+    { message = gettext "The tenant you are looking for was not found." appState.locale
+    , back = Nothing
     }
 
 
 update : UpdateConfig Msg msg -> AppState -> Msg -> Model -> ( Model, Cmd msg )
 update cfg appState msg model =
-    updateWith (defaultServer appState model.uuid) cfg appState msg model
-
-
-updateWith : Server -> UpdateConfig Msg msg -> AppState -> Msg -> Model -> ( Model, Cmd msg )
-updateWith server cfg appState msg model =
     case msg of
         GetTenantComplete result ->
             case result of
@@ -157,7 +129,7 @@ updateWith server cfg appState msg model =
                 Err error ->
                     if ApiError.isNotFound error then
                         ( model
-                        , UpdateConfig.notFound cfg (NotFound.tenant appState)
+                        , UpdateConfig.notFound cfg (notFound appState)
                         )
 
                     else
@@ -192,7 +164,7 @@ updateWith server cfg appState msg model =
                     case ( formMsg, Form.getOutput form ) of
                         ( Form.Submit, Just tenantEditForm ) ->
                             ( { model | savingTenant = Loading }
-                            , TenantsApi.putTenant appState model.uuid (TenantEditForm.encodeWith server.editFields tenantEditForm) (cfg.wrapMsg << PutTenantComplete)
+                            , TenantsApi.putTenant appState model.uuid (TenantEditForm.encode tenantEditForm) (cfg.wrapMsg << PutTenantComplete)
                             )
 
                         _ ->
@@ -206,7 +178,7 @@ updateWith server cfg appState msg model =
         PutTenantComplete result ->
             case result of
                 Ok _ ->
-                    reloadTenant server cfg { model | editForm = Nothing }
+                    reloadTenant appState cfg { model | editForm = Nothing }
 
                 Err error ->
                     ( { model
@@ -249,7 +221,7 @@ updateWith server cfg appState msg model =
                 Ok _ ->
                     -- The limits are the usage's maxima: the usage is what changed.
                     ( { model | limitsForm = Nothing, savingTenant = Unset }
-                    , Cmd.map cfg.wrapMsg (server.getUsage GetUsageComplete)
+                    , Cmd.map cfg.wrapMsg (getUsage appState model.uuid)
                     )
 
                 Err error ->
@@ -264,31 +236,21 @@ updateWith server cfg appState msg model =
             ( { model | resizer = Resizer.update resizerMsg model.resizer }, Cmd.none )
 
 
-{-| The tenant, as loaded by whoever wraps this page — the message this page
-sends itself when it loads the tenant.
--}
-gotTenant : Result ApiError TenantDetail -> Msg
-gotTenant =
-    GetTenantComplete
-
-
-{-| The tenant's usage, as loaded by whoever wraps this page.
--}
-gotUsage : Result ApiError Usage -> Msg
-gotUsage =
-    GetUsageComplete
-
-
 {-| After a save the wizard navigated to the same detail route, which fetched
 the tenant again. Here the modal closes (returning focus to the button that
 opened it) and the tenant is fetched in place, without the page going through
 its loading state.
 -}
-reloadTenant : Server -> UpdateConfig Msg msg -> Model -> ( Model, Cmd msg )
-reloadTenant server cfg model =
+reloadTenant : AppState -> UpdateConfig Msg msg -> Model -> ( Model, Cmd msg )
+reloadTenant appState cfg model =
     ( { model | savingTenant = Unset }
-    , Cmd.map cfg.wrapMsg (server.getTenant GetTenantComplete)
+    , Cmd.map cfg.wrapMsg (TenantsApi.getTenant appState model.uuid GetTenantComplete)
     )
+
+
+getUsage : AppState -> Uuid -> Cmd Msg
+getUsage appState uuid =
+    CommonTenantsApi.getTenantUsage appState (UuidOrCurrent.uuid uuid) GetUsageComplete
 
 
 subscriptions : AppState -> Model -> Sub Msg
@@ -316,68 +278,39 @@ subscriptions appState model =
 
 
 view : AppState -> Model -> Html Msg
-view appState =
-    viewWith appState { usageRows = [], content = [], editLimits = True } identity
+view appState model =
+    DetailPage.view appState (detailPage appState model) model.tenant
 
 
-{-| What a wrapping page adds: `usageRows` at the end of the usage table (the
-usage of its own modules), `content` after the table, and whether the tenant's
-limits are edited here.
--}
-type alias Extension msg =
-    { usageRows : List UsageTable.Row
-    , content : List (Html msg)
-    , editLimits : Bool
-    }
-
-
-{-| The page, inside another one's messages, with its additions.
--}
-viewWith : AppState -> Extension msg -> (Msg -> msg) -> Model -> Html msg
-viewWith appState extension toMsg model =
-    DetailPage.view appState (detailPage appState extension toMsg model) model.tenant
-
-
-detailPage : AppState -> Extension msg -> (Msg -> msg) -> Model -> TenantDetail -> DetailPage.DetailPage msg
-detailPage appState extension toMsg model tenant =
+detailPage : AppState -> Model -> TenantDetail -> DetailPage.DetailPage Msg
+detailPage appState model tenant =
     let
         editLimits =
-            if extension.editLimits then
-                [ Button.secondary "Edit limits" (toMsg EditLimitsModalOpen)
-                    |> Button.withIcon (Icon.solid "fa-sliders")
-                    |> Button.withTestId "tenant-detail_edit-limits"
-                    |> (if ActionResult.isSuccess model.usage then
-                            identity
+            Button.secondary "Edit limits" EditLimitsModalOpen
+                |> Button.withIcon (Icon.solid "fa-sliders")
+                |> Button.withTestId "tenant-detail_edit-limits"
+                |> (if ActionResult.isSuccess model.usage then
+                        identity
 
-                        else
-                            -- The form starts from the limits the usage says.
-                            Button.withDisabledReason
-                                { id = "tenant-detail_edit-limits-reason"
-                                , reason = "The limits can be edited once the usage has loaded."
-                                }
-                       )
-                ]
-
-            else
-                []
+                    else
+                        -- The form starts from the limits the usage says.
+                        Button.withDisabledReason
+                            { id = "tenant-detail_edit-limits-reason"
+                            , reason = "The limits can be edited once the usage has loaded."
+                            }
+                   )
 
         actions =
-            (Button.secondary "Edit" (toMsg EditModalOpen)
+            [ Button.secondary "Edit" EditModalOpen
                 |> Button.withIcon (Icon.solid "fa-pen-to-square")
                 |> Button.withTestId "tenant-detail_edit"
-            )
-                :: editLimits
+            , editLimits
+            ]
 
         modals =
-            List.map (Html.map toMsg)
-                (viewEditModal appState model
-                    :: (if extension.editLimits then
-                            [ viewEditLimitsModal appState model ]
-
-                        else
-                            []
-                       )
-                )
+            [ viewEditModal appState model
+            , viewEditLimitsModal appState model
+            ]
     in
     DetailPage.detailPage
         { title = tenant.name
@@ -388,7 +321,7 @@ detailPage appState extension toMsg model tenant =
                     Success usage ->
                         UsageTable.view appState
                             { showSoftLimits = True
-                            , rows = usageRows usage ++ extension.usageRows
+                            , rows = usageRows usage
                             }
 
                     -- Said in its part of the page: the tenant is shown all the same.
@@ -398,7 +331,6 @@ detailPage appState extension toMsg model tenant =
                     _ ->
                         Page.actionResultWithinPage appState (always (Html.text "")) model.usage
                  ]
-                    ++ extension.content
                     ++ modals
                 )
             ]
@@ -408,7 +340,7 @@ detailPage appState extension toMsg model tenant =
         |> DetailPage.withActions actions
         |> DetailPage.withSidePanel
             { resizer = model.resizer
-            , toMsg = toMsg << ResizerMsg
+            , toMsg = ResizerMsg
             , sections =
                 [ sidePanelInfo appState tenant
                 , sidePanelUrls tenant

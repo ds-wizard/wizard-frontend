@@ -1,4 +1,4 @@
-module Common.Pages.Tenants.Routes exposing
+module Dsw.Pages.Tenants.Routes exposing
     ( Route(..)
     , indexRouteEnabledFilterId
     , indexRouteStatesFilterId
@@ -7,8 +7,13 @@ module Common.Pages.Tenants.Routes exposing
     , toUrl
     )
 
-import Common.Data.Feature as Feature exposing (AppStateLike)
+{-| The addresses of this client's tenant pages: the list with its filters,
+creating a tenant and one tenant. `Dsw.Routes` puts them beside the shared ones.
+-}
+
+import Common.Data.Feature exposing (AppStateLike)
 import Common.Data.PaginationQueryString as PaginationQueryString exposing (PaginationQueryString)
+import Dsw.Data.Feature as Feature
 import Url.Parser exposing ((</>), Parser, map, s)
 import Url.Parser.Extensions exposing (uuid)
 import Url.Parser.Query as Query

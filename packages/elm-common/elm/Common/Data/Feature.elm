@@ -79,7 +79,6 @@ module Common.Data.Feature exposing
     , roles
     , settings
     , settingsAny
-    , tenants
     , urlChecker
     , userEdit
     , userEditActiveSessions
@@ -707,15 +706,6 @@ userEditPlugins appState uuidOrCurrent =
 localesManage : AppStateLike a -> Bool
 localesManage =
     hasPerm RolePermission.settingsManage
-
-
-
--- Tenants
-
-
-tenants : AppStateLike a -> Bool
-tenants =
-    hasPerm RolePermission.tenantsManage
 
 
 

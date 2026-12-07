@@ -1,7 +1,10 @@
-module Common.Data.Forms.TenantEditForm exposing (TenantEditForm, encode, encodeWith, init, validation)
+module Dsw.Data.Forms.TenantEditForm exposing (TenantEditForm, encode, init, validation)
 
-import Common.Api.Models.TenantDetail exposing (TenantDetail)
+{-| Changing a tenant: its id and name.
+-}
+
 import Common.Utils.Form.FormError exposing (FormError)
+import Dsw.Api.Models.TenantDetail exposing (TenantDetail)
 import Form exposing (Form)
 import Form.Field as Field
 import Form.Validate as V exposing (Validation)
@@ -33,16 +36,8 @@ validation =
 
 
 encode : TenantEditForm -> E.Value
-encode =
-    encodeWith []
-
-
-{-| With the fields a server takes beside the form's, as they are now.
--}
-encodeWith : List ( String, E.Value ) -> TenantEditForm -> E.Value
-encodeWith fields form =
+encode form =
     E.object
-        (( "tenantId", E.string form.tenantId )
-            :: ( "name", E.string form.name )
-            :: fields
-        )
+        [ ( "tenantId", E.string form.tenantId )
+        , ( "name", E.string form.name )
+        ]

@@ -1,4 +1,4 @@
-module Dsw.RoutesTest exposing (roundTripTests)
+module Dsw.RoutesTest exposing (parseTests, roundTripTests)
 
 import Common.Api.Models.BootstrapConfig as BootstrapConfig exposing (BootstrapConfig)
 import Common.Data.LocaleKind exposing (LocaleKind(..))
@@ -21,11 +21,12 @@ import Common.Pages.Projects.Detail.Routes as ProjectDetailRoute
 import Common.Pages.Projects.Routes
 import Common.Pages.Public.Routes
 import Common.Pages.Settings.Routes exposing (LocalesPage(..))
-import Common.Pages.Tenants.Routes
 import Common.Pages.Users.Edit.Routes as UserEditRoute
 import Common.Pages.Users.Routes
 import Common.Plugins.PluginMetadata exposing (PluginMetadata)
 import Common.Routes as Routes exposing (Route(..))
+import Dsw.Pages.Tenants.Routes as TenantsRoutes
+import Dsw.Routes as DswRoutes
 import Expect
 import Test exposing (Test, describe, test)
 import Url
@@ -71,8 +72,22 @@ pqsPaged =
         3
 
 
-routes : List ( String, Route )
+routes : List ( String, DswRoutes.Route )
 routes =
+    List.map (Tuple.mapSecond DswRoutes.Shared) sharedRoutes ++ tenantsRoutes
+
+
+tenantsRoutes : List ( String, DswRoutes.Route )
+tenantsRoutes =
+    [ ( "tenants index", DswRoutes.Tenants (TenantsRoutes.IndexRoute pqs Nothing Nothing) )
+    , ( "tenants index with filters", DswRoutes.Tenants (TenantsRoutes.IndexRoute pqsPaged (Just "true") (Just "ReadyForUseTenantState")) )
+    , ( "tenants create", DswRoutes.tenantsCreate )
+    , ( "tenants detail", DswRoutes.tenantsDetail uuid1 )
+    ]
+
+
+sharedRoutes : List ( String, Route )
+sharedRoutes =
     [ ( "dashboard", DashboardRoute )
     , ( "comments", CommentsRoute pqsPaged (Just "true") )
     , ( "knowledge model secrets", KnowledgeModelSecretsRoute )
@@ -164,11 +179,6 @@ routes =
     , ( "settings registry", SettingsRoute Common.Pages.Settings.Routes.RegistryRoute )
     , ( "settings usage", SettingsRoute Common.Pages.Settings.Routes.UsageRoute )
 
-    -- Tenants
-    , ( "tenants index", TenantsRoute (Common.Pages.Tenants.Routes.IndexRoute pqs Nothing Nothing) )
-    , ( "tenants index with filters", TenantsRoute (Common.Pages.Tenants.Routes.IndexRoute pqsPaged (Just "true") (Just "ReadyForUseTenantState")) )
-    , ( "tenants detail", TenantsRoute (Common.Pages.Tenants.Routes.DetailRoute uuid1) )
-
     -- Users
     , ( "users index", UsersRoute (Common.Pages.Users.Routes.IndexRoute pqs Nothing) )
     , ( "users index with role", UsersRoute (Common.Pages.Users.Routes.IndexRoute pqsPaged (Just "admin")) )
@@ -181,21 +191,49 @@ routes =
 
 roundTripTests : Test
 roundTripTests =
-    describe "Common.Routes parse (toUrl route) == route"
+    describe "Dsw.Routes parse (toUrl route) == route"
         (List.map roundTripTest routes)
 
 
-roundTripTest : ( String, Route ) -> Test
+roundTripTest : ( String, DswRoutes.Route ) -> Test
 roundTripTest ( name, route ) =
     test name <|
         \_ ->
             let
                 url =
-                    Routes.toUrl appState route
+                    DswRoutes.toUrl route
             in
             case Url.fromString ("http://localhost" ++ url) of
                 Just parsedUrl ->
-                    Expect.equal route (Routes.parse appState parsedUrl)
+                    Expect.equal route (DswRoutes.parse appState parsedUrl)
 
                 Nothing ->
                     Expect.fail ("Invalid URL: " ++ url)
+
+
+parse : String -> DswRoutes.Route
+parse path =
+    case Url.fromString ("http://localhost" ++ path) of
+        Just url ->
+            DswRoutes.parse appState url
+
+        Nothing ->
+            DswRoutes.Shared NotFoundRoute
+
+
+parseTests : Test
+parseTests =
+    describe "Dsw.Routes.parse"
+        [ test "a shared page is at its own path, as the shared routes have it" <|
+            \_ ->
+                Expect.equal (DswRoutes.Shared DashboardRoute) (parse "/dashboard")
+        , test "a shared route's URL is its path" <|
+            \_ ->
+                Expect.equal "/dashboard" (DswRoutes.toUrl (DswRoutes.Shared DashboardRoute))
+        , test "the tenants are this client's own" <|
+            \_ ->
+                Expect.equal (DswRoutes.tenantsDetail uuid1) (parse ("/tenants/" ++ Uuid.toString uuid1))
+        , test "an unknown path is Not Found" <|
+            \_ ->
+                Expect.equal (DswRoutes.Shared NotFoundRoute) (parse "/this-does-not-exist")
+        ]

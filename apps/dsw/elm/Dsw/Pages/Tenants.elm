@@ -1,4 +1,4 @@
-module Common.Pages.Tenants exposing
+module Dsw.Pages.Tenants exposing
     ( Model
     , Msg
     , entityName
@@ -10,16 +10,17 @@ module Common.Pages.Tenants exposing
     , view
     )
 
-{-| Tenants: the feature router.
+{-| The tenants of the instance, this client's own pages: the feature router of
+the list, creating a tenant and one tenant (`Dsw.Pages.Tenants.Routes`).
 -}
 
 import Common.Data.AppState exposing (AppState)
 import Common.Data.PaginationQueryString as PaginationQueryString
 import Common.Data.UpdateConfig as UpdateConfig exposing (UpdateConfig)
-import Common.Pages.Tenants.Create as Create
-import Common.Pages.Tenants.Detail as Detail
-import Common.Pages.Tenants.Index as Index
-import Common.Pages.Tenants.Routes as TenantsRoutes
+import Dsw.Pages.Tenants.Create as Create
+import Dsw.Pages.Tenants.Detail as Detail
+import Dsw.Pages.Tenants.Index as Index
+import Dsw.Pages.Tenants.Routes as TenantsRoutes
 import Html exposing (Html)
 import Random
 import Uuid
