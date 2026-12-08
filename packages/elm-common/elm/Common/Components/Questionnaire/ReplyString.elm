@@ -4,6 +4,7 @@ module Common.Components.Questionnaire.ReplyString exposing
     , fromReply
     , isAnswered
     , toReply
+    , withDraft
     )
 
 {-| A reply, and when it was given, as strings — the shape `Html.Lazy` can compare.
@@ -19,6 +20,7 @@ for the same reason.
 
 import Common.Api.Models.ProjectDetail.Reply as Reply exposing (Reply)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue
+import Common.Api.Models.ProjectDetail.Reply.ReplyValue.IntegrationReplyType as IntegrationReplyType
 import Common.Utils.TimeDistance as TimeDistance
 import Common.Utils.TimeUtils as TimeUtils
 import Gettext
@@ -45,6 +47,23 @@ toReply replyString =
 
     else
         Result.toMaybe (D.decodeString Reply.decoder replyString)
+
+
+{-| The reply with a custom answer typed in its place, not yet given: who gave
+the reply and when stay as they were, and without a reply there is nobody.
+-}
+withDraft : String -> String -> String
+withDraft draft replyString =
+    let
+        value =
+            ReplyValue.IntegrationReply (IntegrationReplyType.PlainType draft)
+    in
+    case toReply replyString of
+        Just reply ->
+            fromReply (Just { reply | value = value, provenance = Nothing })
+
+        Nothing ->
+            fromReply (Just { value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing })
 
 
 isAnswered : Maybe Reply -> Bool

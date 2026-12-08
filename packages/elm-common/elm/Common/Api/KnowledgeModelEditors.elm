@@ -10,6 +10,7 @@ module Common.Api.KnowledgeModelEditors exposing
     , postMigration
     , postMigrationConflict
     , postMigrationConflictApplyAll
+    , postPrefillTest
     , putKnowledgeModelEditor
     , websocket
     )
@@ -17,6 +18,7 @@ module Common.Api.KnowledgeModelEditors exposing
 import Common.Api.Context as Context exposing (Context)
 import Common.Api.Models.KnowledgeModelEditor as KnowledgeModelEditor exposing (KnowledgeModelEditor)
 import Common.Api.Models.KnowledgeModelEditorDetail as KnowledgeModelEditorDetail exposing (KnowledgeModelEditorDetail)
+import Common.Api.Models.KnowledgeModelEditorPrefillTestResult as KnowledgeModelEditorPrefillTestResult exposing (KnowledgeModelEditorPrefillTestResult)
 import Common.Api.Models.KnowledgeModelEditorSuggestion as KnowledgeModelEditorSuggestion exposing (KnowledgeModelEditorSuggestion)
 import Common.Api.Models.KnowledgeModelLocale as KnowledgeModelLocale exposing (KnowledgeModelLocale)
 import Common.Api.Models.KnowledgeModelMigration as Migration exposing (KnowledgeModelMigration)
@@ -29,6 +31,7 @@ import Common.Data.PaginationQueryFilters exposing (PaginationQueryFilters)
 import Common.Data.PaginationQueryString as PaginationQueryString exposing (PaginationQueryString)
 import Json.Decode as D
 import Json.Encode as E
+import Json.Value as JsonValue exposing (JsonValue)
 import Uuid exposing (Uuid)
 
 
@@ -110,3 +113,18 @@ postMigrationConflictApplyAll appState uuid =
 deleteMigration : Context ctx -> Uuid -> ToMsg () msg -> Cmd msg
 deleteMigration appState uuid =
     Request.delete (Context.toServerInfo appState) ("/knowledge-model-editors/" ++ Uuid.toString uuid ++ "/migrations/current")
+
+
+{-| Renders a question's prefill template against a sample item, as the questionnaire would.
+-}
+postPrefillTest : Context ctx -> Uuid -> { questionUuid : String, template : String, item : JsonValue } -> ToMsg KnowledgeModelEditorPrefillTestResult msg -> Cmd msg
+postPrefillTest appState uuid data =
+    let
+        body =
+            E.object
+                [ ( "questionUuid", E.string data.questionUuid )
+                , ( "template", E.string data.template )
+                , ( "item", JsonValue.encode data.item )
+                ]
+    in
+    Request.post (Context.toServerInfo appState) ("/knowledge-model-editors/" ++ Uuid.toString uuid ++ "/prefill/test") KnowledgeModelEditorPrefillTestResult.decoder body

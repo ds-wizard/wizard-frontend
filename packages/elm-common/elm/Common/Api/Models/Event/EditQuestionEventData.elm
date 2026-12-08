@@ -91,11 +91,16 @@ apply event question =
             , title = EventField.getValueWithDefault data.title (Question.getTitle question)
             , text = EventField.getValueWithDefault data.text (Question.getText question)
             , requiredPhaseUuid = EventField.getValueWithDefault data.requiredPhaseUuid (Question.getRequiredPhaseUuid question)
+            , prefill = EventField.getValueWithDefault data.prefill (Question.getPrefill question)
             , tagUuids = EventField.getValueWithDefault data.tagUuids (Question.getTagUuids question)
             , referenceUuids = EventField.applyChildren data.referenceUuids (Question.getReferenceUuids question)
             , expertUuids = EventField.applyChildren data.expertUuids (Question.getExpertUuids question)
             , annotations = EventField.getValueWithDefault data.annotations (Question.getAnnotations question)
             }
+
+        -- Item select and file questions can't be prefilled; the server drops the field when a question becomes one.
+        withoutPrefill data =
+            { data | prefill = Nothing }
     in
     case event of
         EditQuestionOptionsEvent eventData ->
@@ -132,13 +137,13 @@ apply event question =
 
         EditQuestionItemSelectEvent eventData ->
             ItemSelectQuestion
-                (applyCommonData eventData)
+                (withoutPrefill (applyCommonData eventData))
                 { listQuestionUuid = EventField.getValueWithDefault eventData.listQuestionUuid (Question.getListQuestionUuid question)
                 }
 
         EditQuestionFileEvent eventData ->
             FileQuestion
-                (applyCommonData eventData)
+                (withoutPrefill (applyCommonData eventData))
                 { maxSize = EventField.getValueWithDefault eventData.maxSize (Question.getMaxSize question)
                 , fileTypes = EventField.getValueWithDefault eventData.fileTypes (Question.getFileTypes question)
                 }

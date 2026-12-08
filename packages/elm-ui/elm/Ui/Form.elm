@@ -2,6 +2,7 @@ module Ui.Form exposing
     ( Words
     , actions
     , collapsible
+    , collapsibleOpenWhen
     , errorSummary
     , errorSummaryWithWords
     , footer
@@ -160,7 +161,25 @@ label as `nested` sets them under a switch.
 -}
 collapsible : { label : String, content : List (Html msg) } -> Html msg
 collapsible config =
-    details [ class "ui-form-collapsible" ]
+    collapsibleWith [] config
+
+
+{-| A collapsible that is open while something in it is set, so what is filled
+in is not hidden behind a fold nobody knows to open. While `open` is `False` it
+is the plain `collapsible`: whether it is open is the reader's.
+-}
+collapsibleOpenWhen : Bool -> { label : String, content : List (Html msg) } -> Html msg
+collapsibleOpenWhen open config =
+    if open then
+        collapsibleWith [ attribute "open" "" ] config
+
+    else
+        collapsibleWith [] config
+
+
+collapsibleWith : List (Html.Attribute msg) -> { label : String, content : List (Html msg) } -> Html msg
+collapsibleWith attributes config =
+    details (class "ui-form-collapsible" :: attributes)
         [ summary [ class "ui-form-collapsible__summary" ]
             [ span [ class "ui-form-collapsible__chevron", attribute "aria-hidden" "true" ]
                 [ Icon.toHtml (Icon.solid "fa-chevron-right") ]

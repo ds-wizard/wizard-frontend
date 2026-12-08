@@ -74,7 +74,7 @@ events =
         (uuidOf "q")
         (AddQuestionEvent
             (AddQuestionEventData.AddQuestionOptionsEvent
-                { title = "Question", text = Nothing, requiredPhaseUuid = Nothing, tagUuids = [], annotations = [] }
+                { title = "Question", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], annotations = [] }
             )
         )
     , event (uuidOf "q") (uuidOf "e") (AddExpertEvent { name = "Expert", email = "not-an-address", annotations = [] })
@@ -87,7 +87,7 @@ events =
         (uuidOf "i")
         (AddQuestionEvent
             (AddQuestionEventData.AddQuestionIntegrationEvent
-                { title = "Integration question", text = Nothing, requiredPhaseUuid = Nothing, tagUuids = [], integrationUuid = "", variables = Dict.empty, annotations = [] }
+                { title = "Integration question", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], integrationUuid = "", variables = Dict.empty, annotations = [] }
             )
         )
     , event (uuidOf "0") (uuidOf "m") (AddMetricEvent { title = "", abbreviation = Nothing, description = Nothing, annotations = [] })

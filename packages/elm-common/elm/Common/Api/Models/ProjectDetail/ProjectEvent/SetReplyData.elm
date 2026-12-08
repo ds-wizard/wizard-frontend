@@ -5,6 +5,7 @@ module Common.Api.Models.ProjectDetail.ProjectEvent.SetReplyData exposing
     , toReply
     )
 
+import Common.Api.Models.ProjectDetail.Provenance as Provenance exposing (Provenance)
 import Common.Api.Models.ProjectDetail.Reply exposing (Reply)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue exposing (ReplyValue)
 import Common.Api.Models.UserSuggestion as UserSuggestion exposing (UserSuggestion)
@@ -12,6 +13,7 @@ import Json.Decode as D exposing (Decoder)
 import Json.Decode.Extra as D
 import Json.Decode.Pipeline as D
 import Json.Encode as E
+import Maybe.Extra as Maybe
 import Time
 import Uuid exposing (Uuid)
 
@@ -22,17 +24,20 @@ type alias SetReplyData =
     , value : ReplyValue
     , createdAt : Time.Posix
     , createdBy : Maybe UserSuggestion
+    , provenance : Maybe Provenance
     }
 
 
 encode : SetReplyData -> E.Value
 encode data =
     E.object
-        [ ( "type", E.string "SetReplyEvent" )
-        , ( "uuid", Uuid.encode data.uuid )
-        , ( "path", E.string data.path )
-        , ( "value", ReplyValue.encode data.value )
-        ]
+        ([ ( "type", E.string "SetReplyEvent" )
+         , ( "uuid", Uuid.encode data.uuid )
+         , ( "path", E.string data.path )
+         , ( "value", ReplyValue.encode data.value )
+         ]
+            ++ encodeProvenance data.provenance
+        )
 
 
 decoder : Decoder SetReplyData
@@ -43,6 +48,7 @@ decoder =
         |> D.required "value" ReplyValue.decoder
         |> D.required "createdAt" D.datetime
         |> D.required "createdBy" (D.maybe UserSuggestion.decoder)
+        |> D.optional "provenance" (D.maybe Provenance.decoder) Nothing
 
 
 toReply : SetReplyData -> Reply
@@ -50,4 +56,10 @@ toReply data =
     { value = data.value
     , createdAt = data.createdAt
     , createdBy = data.createdBy
+    , provenance = data.provenance
     }
+
+
+encodeProvenance : Maybe Provenance -> List ( String, E.Value )
+encodeProvenance =
+    Maybe.unwrap [] (\provenance -> [ ( "provenance", Provenance.encode provenance ) ])

@@ -2,6 +2,7 @@ module Common.Pages.KMEditor.Editor.QuestionEvent exposing
     ( Setters
     , annotationSetters
     , expertSetters
+    , prefillSetters
     , questionData
     , referenceSetters
     , requiredPhaseSetters
@@ -10,7 +11,7 @@ module Common.Pages.KMEditor.Editor.QuestionEvent exposing
     , titleSetters
     )
 
-import Common.Api.Models.Event.EditEventSetters exposing (setAnnotations, setExpertUuids, setReferenceUuids, setRequiredPhaseUuid, setTagUuids, setText, setTitle)
+import Common.Api.Models.Event.EditEventSetters exposing (setAnnotations, setExpertUuids, setPrefill, setReferenceUuids, setRequiredPhaseUuid, setTagUuids, setText, setTitle)
 import Common.Api.Models.Event.EditQuestionEventData exposing (EditQuestionEventData(..))
 import Common.Api.Models.Event.EditQuestionFileEventData as EditQuestionFileEventData
 import Common.Api.Models.Event.EditQuestionIntegrationEventData as EditQuestionIntegrationEventData
@@ -21,6 +22,7 @@ import Common.Api.Models.Event.EditQuestionOptionsEventData as EditQuestionOptio
 import Common.Api.Models.Event.EditQuestionValueEventData as EditQuestionValueEventData
 import Common.Api.Models.KnowledgeModel.Annotation exposing (Annotation)
 import Common.Api.Models.KnowledgeModel.Question exposing (Question(..))
+import Common.Api.Models.KnowledgeModel.Question.QuestionPrefill exposing (QuestionPrefill)
 
 
 {-| A question's edit event carries its kind, so one field of a question is
@@ -77,6 +79,11 @@ textSetters =
 requiredPhaseSetters : Setters (Maybe String)
 requiredPhaseSetters =
     { options = setRequiredPhaseUuid, list = setRequiredPhaseUuid, value = setRequiredPhaseUuid, integration = setRequiredPhaseUuid, multiChoice = setRequiredPhaseUuid, itemSelect = setRequiredPhaseUuid, file = setRequiredPhaseUuid }
+
+
+prefillSetters : Setters (Maybe QuestionPrefill)
+prefillSetters =
+    { options = setPrefill, list = setPrefill, value = setPrefill, integration = setPrefill, multiChoice = setPrefill, itemSelect = setPrefill, file = setPrefill }
 
 
 tagSetters : Setters (List String)

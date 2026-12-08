@@ -69,10 +69,11 @@ import Common.Api.Models.Event.EventContent exposing (EventContent(..))
 import Common.Api.Models.KnowledgeModel as KnowledgeModel
 import Common.Api.Models.KnowledgeModel.Integration as Integration exposing (Integration)
 import Common.Api.Models.KnowledgeModel.Integration.KeyValuePair as KeyValuePair
-import Common.Api.Models.KnowledgeModel.Question as Question
+import Common.Api.Models.KnowledgeModel.Question as Question exposing (Question(..))
 import Common.Api.Models.KnowledgeModel.Tag exposing (Tag)
 import Common.Api.Models.KnowledgeModelEditor.KnowledgeModelEditorState as KnowledgeModelEditorState
 import Common.Api.Models.KnowledgeModelEditorDetail exposing (KnowledgeModelEditorDetail)
+import Common.Api.Models.KnowledgeModelEditorPrefillTestResult exposing (KnowledgeModelEditorPrefillTestResult)
 import Common.Api.Models.KnowledgeModelPackage as KnowledgeModelPackage exposing (KnowledgeModelPackage)
 import Common.Api.Models.KnowledgeModelSecret exposing (KnowledgeModelSecret)
 import Common.Api.Models.OnlineUserInfo exposing (OnlineUserInfo)
@@ -117,6 +118,7 @@ import Common.Pages.KMEditor.Editor.Entity as Entity
 import Common.Pages.KMEditor.Editor.Integration as IntegrationForm
 import Common.Pages.KMEditor.Editor.Move as Move
 import Common.Pages.KMEditor.Editor.Panels as Panels
+import Common.Pages.KMEditor.Editor.Prefill as PrefillRules
 import Common.Pages.KMEditor.Editor.Routes exposing (KMEditorRoute(..))
 import Common.Pages.KMEditor.Editor.Tabs as Tabs
 import Common.Pages.KMEditor.Editor.Tree as Tree
@@ -136,8 +138,10 @@ import Gettext exposing (gettext)
 import Html exposing (Html, div, span, text)
 import Html.Attributes exposing (class)
 import Json.Encode as E
+import Json.Value as JsonValue
 import List.Extra as List
 import Maybe.Extra as Maybe
+import Process
 import Random exposing (Seed)
 import Set
 import String.Format as String
@@ -220,6 +224,14 @@ type alias Model =
     -- cURL command being imported.
     , integrationTests : Dict String (ActionResult TypeHintTestResponse)
     , integrationPreviews : Dict String (ActionResult (List TypeHint))
+
+    -- Each question's prefill template rendered against a sample item, with
+    -- what it was rendered from, so the same is not asked twice.
+    , prefillTests : Dict String { key : String, result : ActionResult KnowledgeModelEditorPrefillTestResult }
+
+    -- The latest edit of each prefilled question, by a counter: only the timer
+    -- of the last one runs its test, once typing pauses.
+    , prefillTestPauses : Dict String Int
     , templatePreviews : Set.Set String
     , cursors : Dict String ( Int, Int )
 
@@ -284,6 +296,8 @@ initialModel appState uuid mbEntityUuid =
     , deleteEditorOpen = False
     , integrationTests = Dict.empty
     , integrationPreviews = Dict.empty
+    , prefillTests = Dict.empty
+    , prefillTestPauses = Dict.empty
     , templatePreviews = Set.empty
     , cursors = Dict.empty
     , drafts = Dict.empty
@@ -378,6 +392,7 @@ init appState uuid route model =
         , Cmd.batch
             [ WebSocket.open appState model.websocket
             , Task.dispatch EnterTab
+            , Task.dispatch TestActivePrefill
             , case route of
                 Edit _ ->
                     if mbEntityUuid /= model.mbEntityUuid || Maybe.isJust model.followingWarning then
@@ -630,6 +645,11 @@ type Msg
     | ConfirmMove
     | TestIntegration String String (Dict String String)
     | TestedIntegration String (Result ApiError TypeHintTestResponse)
+    | TestPrefill String
+    | TestPrefillAfterPause String Int
+    | PreviewPrefillTemplate String
+    | TestActivePrefill
+    | TestedPrefill String String (Result ApiError KnowledgeModelEditorPrefillTestResult)
     | PreviewTemplate String String
     | PreviewedTemplate String (Result ApiError (List TypeHint))
     | ShowTemplate String
@@ -682,6 +702,7 @@ update cfg appState msg model =
                                     -- to show it from, which is what landing on the
                                     -- preview's own URL does.
                                     , Task.dispatch EnterTab
+                                    , Task.dispatch TestActivePrefill
                                     ]
                                 )
                             , UpdateConfig.entityWorkspace cfg kmEditor.workspaceUuid
@@ -1204,6 +1225,103 @@ update cfg appState msg model =
                                     model.integrationTests
                         }
 
+        TestActivePrefill ->
+            case model.editorContext of
+                Success editorContext ->
+                    update cfg appState (TestPrefill editorContext.activeUuid) model
+
+                _ ->
+                    quiet model
+
+        TestPrefill questionUuid ->
+            case model.editorContext of
+                Success editorContext ->
+                    let
+                        km =
+                            editorContext.kmEditor.knowledgeModel
+
+                        listOutput listUuid =
+                            Dict.get listUuid model.prefillTests
+                                |> Maybe.andThen (.result >> ActionResult.toMaybe)
+                                |> Maybe.andThen .output
+                    in
+                    case KnowledgeModel.getQuestion questionUuid km of
+                        Just question ->
+                            case ( Question.getPrefill question, PrefillRules.sampleItem km listOutput question ) of
+                                ( Just prefill, Just item ) ->
+                                    let
+                                        key =
+                                            String.join "\n" [ prefill.sourceQuestionUuid, prefill.template, E.encode 0 (JsonValue.encode item) ]
+                                    in
+                                    if Maybe.map .key (Dict.get questionUuid model.prefillTests) == Just key then
+                                        quiet model
+
+                                    else
+                                        plain
+                                            ( { model | prefillTests = Dict.insert questionUuid { key = key, result = Loading } model.prefillTests }
+                                            , KnowledgeModelEditorsApi.postPrefillTest appState
+                                                model.uuid
+                                                { questionUuid = questionUuid, template = prefill.template, item = item }
+                                                (TestedPrefill questionUuid key)
+                                            )
+
+                                ( Just prefill, Nothing ) ->
+                                    -- A question of a prefilled list's item takes its
+                                    -- sample from the list's own preview: that first.
+                                    case KnowledgeModel.getQuestion prefill.sourceQuestionUuid km of
+                                        Just (ListQuestion _ _) ->
+                                            if Dict.member prefill.sourceQuestionUuid model.prefillTests then
+                                                quiet model
+
+                                            else
+                                                update cfg appState (TestPrefill prefill.sourceQuestionUuid) model
+
+                                        _ ->
+                                            quiet model
+
+                                _ ->
+                                    quiet model
+
+                        Nothing ->
+                            quiet model
+
+                _ ->
+                    quiet model
+
+        TestedPrefill questionUuid key result ->
+            case Dict.get questionUuid model.prefillTests of
+                Just test ->
+                    if test.key == key then
+                        let
+                            tested =
+                                { model
+                                    | prefillTests =
+                                        Dict.insert questionUuid
+                                            { key = key
+                                            , result =
+                                                case result of
+                                                    Ok testResult ->
+                                                        Success testResult
+
+                                                    Err error ->
+                                                        ApiError.toActionResult appState (gettext "Unable to preview the template." appState.locale) error
+                                            }
+                                            model.prefillTests
+                                }
+
+                            -- The questions of a list's items take their sample
+                            -- from this one's output.
+                            targets =
+                                ActionResult.unwrap [] (\editorContext -> PrefillRules.targetsOf editorContext.kmEditor.knowledgeModel questionUuid) model.editorContext
+                        in
+                        plain ( tested, Cmd.batch (List.map (Task.dispatch << TestPrefill << Question.getUuid) targets) )
+
+                    else
+                        quiet model
+
+                Nothing ->
+                    quiet model
+
         PreviewTemplate integrationUuid name ->
             let
                 key =
@@ -1339,7 +1457,43 @@ update cfg appState msg model =
             update cfg appState (EventMsg False Nothing parentUuid Nothing (addEvent addTo)) model
 
         EventMsg shouldDebounce mbFocusSelector parentUuid mbEntityUuid content ->
-            applyAndSend cfg appState shouldDebounce mbFocusSelector parentUuid mbEntityUuid content model
+            let
+                ( seed, applied, cmd ) =
+                    applyAndSend cfg appState shouldDebounce mbFocusSelector parentUuid mbEntityUuid content model
+
+                hasPrefill uuid =
+                    ActionResult.unwrap Nothing (KnowledgeModel.getQuestion uuid << .knowledgeModel << .kmEditor) applied.editorContext
+                        |> Maybe.andThen Question.getPrefill
+                        |> Maybe.isJust
+            in
+            -- A prefilled question's preview follows its template and source
+            -- once typing pauses: each edit restarts the wait, and only the
+            -- last one's timer runs the test.
+            case Maybe.filter hasPrefill mbEntityUuid of
+                Just entityUuid ->
+                    let
+                        pause =
+                            Maybe.withDefault 0 (Dict.get entityUuid applied.prefillTestPauses) + 1
+                    in
+                    ( seed
+                    , { applied | prefillTestPauses = Dict.insert entityUuid pause applied.prefillTestPauses }
+                    , Cmd.batch [ cmd, Task.perform (always (cfg.wrapMsg (TestPrefillAfterPause entityUuid pause))) (Process.sleep 600) ]
+                    )
+
+                Nothing ->
+                    ( seed, applied, cmd )
+
+        PreviewPrefillTemplate questionUuid ->
+            -- Shown from what is already rendered, and asked again only if the
+            -- template or its sample changed since.
+            update cfg appState (TestPrefill questionUuid) { model | templatePreviews = Set.insert (prefillPreviewKey questionUuid) model.templatePreviews }
+
+        TestPrefillAfterPause questionUuid pause ->
+            if Dict.get questionUuid model.prefillTestPauses == Just pause then
+                update cfg appState (TestPrefill questionUuid) model
+
+            else
+                quiet model
 
         EventDebounceMsg entityUuid debounceMsg ->
             let
@@ -1998,6 +2152,18 @@ eventErrorToReadable appState model message =
 
         ( "error.validation.km_event_move_cycle", [ uuid, targetUuid ] ) ->
             String.format (gettext "%s cannot be moved under %s, which is the entity itself or inside it." appState.locale) [ name uuid, name targetUuid ]
+
+        ( "error.validation.km_event_prefill_unsupported_target", _ ) ->
+            gettext "Item select and file questions cannot be prefilled." appState.locale
+
+        ( "error.validation.km_event_prefill_invalid_source", [ uuid ] ) ->
+            String.format (gettext "%s is neither an integration question nor a prefilled list question." appState.locale) [ name uuid ]
+
+        ( "error.validation.km_event_prefill_out_of_scope", [ uuid ] ) ->
+            String.format (gettext "%s prefills only the other questions of its chapter, list item or answer and their follow-ups." appState.locale) [ name uuid ]
+
+        ( "error.validation.km_event_prefill_chain", [ uuid ] ) ->
+            String.format (gettext "The integration question %s cannot be both prefilled and a prefill source." appState.locale) [ name uuid ]
 
         ( "error.validation.km_event_children_permutation", _ ) ->
             gettext "The new order does not match the current items: some were added or removed in the meantime." appState.locale
@@ -2966,7 +3132,21 @@ entityConfig appState model =
     , draft = \key -> Dict.get key model.drafts
     , onDraft = SetDraft
     , onDraftDone = ClearDraft
+    , prefillTest = \uuid -> Maybe.unwrap Unset .result (Dict.get uuid model.prefillTests)
+    , prefillPreviewOpen = \uuid -> Set.member (prefillPreviewKey uuid) model.templatePreviews
+    , onPrefillPreview = PreviewPrefillTemplate
+    , onPrefillTemplate = ShowTemplate << prefillPreviewKey
+    , cursor = \id -> Dict.get id model.cursors
+    , onCursor = SetCursor
+    , onInsert = AfterInsert
     }
+
+
+{-| A question's prefill template among the templates showing their preview.
+-}
+prefillPreviewKey : String -> String
+prefillPreviewKey questionUuid =
+    "prefill:" ++ questionUuid
 
 
 {-| Everything the integration editor needs of the shell. It is the one form

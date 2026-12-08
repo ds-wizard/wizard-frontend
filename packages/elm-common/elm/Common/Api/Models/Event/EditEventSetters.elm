@@ -24,6 +24,7 @@ module Common.Api.Models.Event.EditEventSetters exposing
     , setName
     , setPhaseUuids
     , setPluginIntegrationSettings
+    , setPrefill
     , setQuestionUuids
     , setReferenceUuids
     , setRequestAllowEmptySearch
@@ -212,6 +213,11 @@ setRequestMethod value data =
 setRequestUrl : a -> { b | requestUrl : EventField a } -> { b | requestUrl : EventField a }
 setRequestUrl value data =
     { data | requestUrl = EventField.create value True }
+
+
+setPrefill : a -> { b | prefill : EventField a } -> { b | prefill : EventField a }
+setPrefill value data =
+    { data | prefill = EventField.create value True }
 
 
 setRequiredPhaseUuid : a -> { b | requiredPhaseUuid : EventField a } -> { b | requiredPhaseUuid : EventField a }

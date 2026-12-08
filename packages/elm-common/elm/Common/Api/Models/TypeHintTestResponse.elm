@@ -8,6 +8,7 @@ module Common.Api.Models.TypeHintTestResponse exposing
     , checkListField
     , decoder
     , encode
+    , getFirstItem
     , getSuggestedItemProperties
     , getSuggestedListFieldProperties
     , supportedContentType
@@ -205,6 +206,23 @@ getSuggestedListFieldProperties { bodyJson } =
                     []
     in
     List.sort (Maybe.unwrap [] (go []) bodyJson)
+
+
+{-| The first item of the list at `itemListField` in the response: what a
+prefill template's `item` is in the preview.
+-}
+getFirstItem : String -> ResponseData -> Maybe JsonValue
+getFirstItem itemListField { bodyJson } =
+    let
+        path =
+            if String.isEmpty itemListField then
+                []
+
+            else
+                String.split "." itemListField
+    in
+    bodyJson
+        |> Maybe.andThen (Result.toMaybe << JsonValue.getIn (path ++ [ "0" ]))
 
 
 getSuggestedItemProperties : String -> ResponseData -> List String

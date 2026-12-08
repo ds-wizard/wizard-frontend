@@ -128,6 +128,7 @@ addQuestionRequiredIn requiredPhaseUuid parentUuid uuid title =
                 { title = title
                 , text = Nothing
                 , requiredPhaseUuid = requiredPhaseUuid
+                , prefill = Nothing
                 , tagUuids = []
                 , annotations = []
                 }
@@ -219,7 +220,7 @@ filteredRequiredPhaseOf questionUuid editorContext =
 
 reply : Reply
 reply =
-    { value = StringReply "", createdAt = Time.millisToPosix 0, createdBy = Nothing }
+    { value = StringReply "", createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
 
 
 deleteQuestion : String -> String -> Event

@@ -177,7 +177,7 @@ update cfg appState msg model =
                                         Uuid.step currentSeed
                                 in
                                 ( nextSeed
-                                , SetReply { uuid = uuid, path = path, value = reply.value, createdAt = reply.createdAt, createdBy = reply.createdBy } :: acc
+                                , SetReply { uuid = uuid, path = path, value = reply.value, createdAt = reply.createdAt, createdBy = reply.createdBy, provenance = reply.provenance } :: acc
                                 )
 
                             ( seed, events ) =

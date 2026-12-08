@@ -4,6 +4,7 @@ module Common.Api.Models.ProjectDetail.Reply exposing
     , encode
     )
 
+import Common.Api.Models.ProjectDetail.Provenance as Provenance exposing (Provenance)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue exposing (ReplyValue)
 import Common.Api.Models.UserSuggestion as UserSuggestion exposing (UserSuggestion)
 import Iso8601
@@ -12,6 +13,7 @@ import Json.Decode.Extra as D
 import Json.Decode.Pipeline as D
 import Json.Encode as E
 import Json.Encode.Extra as E
+import Maybe.Extra as Maybe
 import Time
 
 
@@ -19,6 +21,7 @@ type alias Reply =
     { value : ReplyValue
     , createdAt : Time.Posix
     , createdBy : Maybe UserSuggestion
+    , provenance : Maybe Provenance
     }
 
 
@@ -28,12 +31,15 @@ decoder =
         |> D.required "value" ReplyValue.decoder
         |> D.required "createdAt" D.datetime
         |> D.required "createdBy" (D.maybe UserSuggestion.decoder)
+        |> D.optional "provenance" (D.maybe Provenance.decoder) Nothing
 
 
 encode : Reply -> E.Value
 encode reply =
     E.object
-        [ ( "value", ReplyValue.encode reply.value )
-        , ( "createdAt", Iso8601.encode reply.createdAt )
-        , ( "createdBy", E.maybe UserSuggestion.encode reply.createdBy )
-        ]
+        ([ ( "value", ReplyValue.encode reply.value )
+         , ( "createdAt", Iso8601.encode reply.createdAt )
+         , ( "createdBy", E.maybe UserSuggestion.encode reply.createdBy )
+         ]
+            ++ Maybe.unwrap [] (\provenance -> [ ( "provenance", Provenance.encode provenance ) ]) reply.provenance
+        )

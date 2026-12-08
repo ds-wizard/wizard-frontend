@@ -2,7 +2,8 @@ module Common.Pages.KMEditor.Editor.Warnings exposing (Config, Warning, compute)
 
 {-| Everything in the knowledge model that is not finished: an empty title, an
 options question with no answers, an integration whose request URL has no
-`{{ q }}` (or `{{ rawQ }}`) in it.
+`{{ q }}` (or `{{ rawQ }}`) in it — and what is worth knowing about a question
+locked to its prefill source (`Prefill.warnings`).
 
 They are computed over the **filtered** knowledge model, so a deleted entity
 raises nothing, and each one names the entity it belongs to so the panel can
@@ -28,6 +29,7 @@ import Common.Api.Models.KnowledgeModel.ResourcePage exposing (ResourcePage)
 import Common.Api.Models.KnowledgeModel.Tag exposing (Tag)
 import Common.Api.Models.TypeHintTestResponse as TypeHintTestResponse
 import Common.Data.BuiltInIntegration as BuiltInIntegration exposing (BuiltInIntegration)
+import Common.Pages.KMEditor.Editor.Prefill as Prefill
 import Common.Utils.JinjaUtils as JinjaUtils
 import Common.Utils.RegexPatterns as RegexPatterns
 import Dict
@@ -157,6 +159,7 @@ question config km value =
     in
     whenEmpty "title" (Question.getTitle value) uuid (gettext "Empty title for question" config.locale)
         ++ typeWarnings
+        ++ List.concatMap (at "prefillSource") (Prefill.warnings config.locale km value)
         ++ List.concatMap (reference config) (KnowledgeModel.getQuestionReferences uuid km)
         ++ List.concatMap (expert config) (KnowledgeModel.getQuestionExperts uuid km)
 

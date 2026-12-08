@@ -43,11 +43,13 @@ virtualize knowledgeModel replies viewSettings =
             , questionnaire = { base | replies = replies }
             , collapsedPaths = Set.empty
             , resourcePageUrl = always "/dashboard"
+            , questionUrl = \path -> "/projects/q?questionPath=" ++ path
             , viewSettings = viewSettings
             , locale = Gettext.defaultLocale
             , knowledgeModelParentMap = KnowledgeModel.createParentMap knowledgeModel
             , integrationPlugins = []
             , builtInIntegrations = []
+            , prefillIndex = Nothing
             }
     in
     Nodes.build ctx
@@ -55,7 +57,7 @@ virtualize knowledgeModel replies viewSettings =
 
 reply : ReplyValue -> Reply
 reply value =
-    { value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing }
+    { value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
 
 
 

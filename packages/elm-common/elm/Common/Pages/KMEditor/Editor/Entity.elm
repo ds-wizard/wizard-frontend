@@ -16,6 +16,7 @@ the one editor not here yet; it is the largest single form in the wizard.
 
 -}
 
+import ActionResult exposing (ActionResult(..))
 import Common.Api.Models.Event.AddAnswerEventData as AddAnswerEventData
 import Common.Api.Models.Event.AddChapterEventData as AddChapterEventData
 import Common.Api.Models.Event.AddChoiceEventData as AddChoiceEventData
@@ -63,22 +64,30 @@ import Common.Api.Models.KnowledgeModel.Metric exposing (Metric)
 import Common.Api.Models.KnowledgeModel.MetricMeasure as MetricMeasure
 import Common.Api.Models.KnowledgeModel.Phase exposing (Phase)
 import Common.Api.Models.KnowledgeModel.Question as Question exposing (Question(..))
+import Common.Api.Models.KnowledgeModel.Question.QuestionPrefill exposing (QuestionPrefill)
 import Common.Api.Models.KnowledgeModel.Question.QuestionValueType as QuestionValueType exposing (QuestionValueType(..))
 import Common.Api.Models.KnowledgeModel.Reference as Reference exposing (Reference(..))
 import Common.Api.Models.KnowledgeModel.ResourceCollection exposing (ResourceCollection)
 import Common.Api.Models.KnowledgeModel.ResourcePage exposing (ResourcePage)
 import Common.Api.Models.KnowledgeModel.Tag exposing (Tag)
+import Common.Api.Models.KnowledgeModelEditorPrefillTestResult exposing (KnowledgeModelEditorPrefillTestResult)
+import Common.Api.Models.ProjectDetail.Reply.ReplyValue exposing (ReplyValue(..))
+import Common.Api.Models.ProjectDetail.Reply.ReplyValue.IntegrationReplyType as IntegrationReplyType
+import Common.Api.ServerError as ServerError
 import Common.Components.Copyable as Copyable
+import Common.Components.TemplateEditor as TemplateEditor
 import Common.Pages.KMEditor.Editor.EditorContext as EditorContext exposing (EditorContext)
 import Common.Pages.KMEditor.Editor.Integration as IntegrationForm
 import Common.Pages.KMEditor.Editor.Move as Move
+import Common.Pages.KMEditor.Editor.Prefill as PrefillRules
 import Common.Pages.KMEditor.Editor.QuestionEvent as QuestionEvent
 import Common.Pages.KMEditor.Editor.Validations as Validations
 import Common.Pages.KMEditor.Editor.Widgets as Widgets
 import Dict
-import Gettext exposing (gettext)
-import Html exposing (Html, div)
+import Gettext exposing (gettext, ngettext)
+import Html exposing (Html, code, div, li, span, text, ul)
 import Html.Attributes exposing (class, id)
+import Json.Value as JsonValue
 import List.Extra as List
 import Maybe.Extra as Maybe
 import Ui.Alert as Alert
@@ -92,6 +101,7 @@ import Ui.Layout as Layout
 import Ui.Link as Link
 import Ui.Page.Message as Message
 import Ui.ReorderableList as ReorderableList
+import Ui.TestId as TestId
 import Ui.Text as Text
 import Uuid
 
@@ -140,6 +150,20 @@ type alias Config msg =
     -- because it is a thing being done rather than a thing being shown.
     , childDrag : Maybe ReorderableList.Dragging
     , onChildDrag : Maybe ReorderableList.Dragging -> msg
+
+    -- A question's prefill template rendered against a sample item, by the
+    -- question's uuid; the shell runs it as the template or its source changes.
+    , prefillTest : String -> ActionResult KnowledgeModelEditorPrefillTestResult
+
+    -- The prefill template's editor, as the integration's templates have it:
+    -- whether a question's template shows its preview, switching between the
+    -- two, and where the caret was, by the field's id.
+    , prefillPreviewOpen : String -> Bool
+    , onPrefillPreview : String -> msg
+    , onPrefillTemplate : String -> msg
+    , cursor : String -> Maybe ( Int, Int )
+    , onCursor : String -> ( Int, Int ) -> msg
+    , onInsert : { fieldId : String, caret : Int } -> msg -> msg
     }
 
 
@@ -785,9 +809,391 @@ questionForm config editorContext question =
                     , onAdd = add config uuid (AddExpertEvent AddExpertEventData.init)
                     , addLabel = gettext "Add expert" config.locale
                     }
-               , annotationsField config editorContext uuid (Question.getAnnotations question) (\value -> EditQuestionEvent (QuestionEvent.questionData question QuestionEvent.annotationSetters value))
                ]
+            ++ prefilledFrom config editorContext question
+            ++ prefillPart config editorContext question
+            ++ [ annotationsField config editorContext uuid (Question.getAnnotations question) (\value -> EditQuestionEvent (QuestionEvent.questionData question QuestionEvent.annotationSetters value)) ]
     }
+
+
+{-| The questions a source fills, as links: what changing it reaches.
+-}
+prefilledFrom : Config msg -> EditorContext -> Question -> List (Html msg)
+prefilledFrom config editorContext question =
+    if PrefillRules.isSource question then
+        let
+            targets =
+                PrefillRules.targetsOf editorContext.kmEditor.knowledgeModel (Question.getUuid question)
+                    |> List.filterNot (\target -> EditorContext.isDeleted (Question.getUuid target) editorContext)
+        in
+        [ Field.toHtml
+            (Field.readOnlyHtml
+                { id = fieldId (Question.getUuid question) "prefilledQuestions"
+                , label = gettext "Questions prefilled from this question" config.locale
+                , value =
+                    if List.isEmpty targets then
+                        [ Text.muted (gettext "No questions are prefilled from it yet." config.locale) ]
+
+                    else
+                        [ ul [ class "c-km-editor-uses" ]
+                            (List.map
+                                (\target ->
+                                    li [] [ Link.toHtml (Link.link { url = config.entityUrl (Question.getUuid target), label = Question.getTitle target }) ]
+                                )
+                                targets
+                            )
+                        ]
+                }
+            )
+        ]
+
+    else
+        []
+
+
+{-| Where the question is prefilled from, in the collapsed Advanced part: the
+source question, the template over the picked `item`, whether it is answered
+only from the integration, the answers or choices a template names by uuid, and
+what the template makes of a sample item.
+-}
+prefillPart : Config msg -> EditorContext -> Question -> List (Html msg)
+prefillPart config editorContext question =
+    if PrefillRules.canBePrefilled question then
+        let
+            uuid =
+                Question.getUuid question
+
+            km =
+                editorContext.kmEditor.knowledgeModel
+
+            mbPrefill =
+                Question.getPrefill question
+
+            setPrefill value =
+                structural config editorContext uuid EditQuestionEvent (QuestionEvent.questionData question QuestionEvent.prefillSetters value)
+
+            editPrefill value =
+                edit config editorContext uuid EditQuestionEvent (QuestionEvent.questionData question QuestionEvent.prefillSetters value)
+
+            isValid source =
+                PrefillRules.isValidSource km editorContext.parentMap question source
+
+            sourceUuid =
+                Maybe.unwrap "" .sourceQuestionUuid mbPrefill
+
+            -- A source that is no longer valid — moved, deleted, retyped — is
+            -- shown as it is, so it can be seen and changed, not hidden.
+            invalidSource =
+                if String.isEmpty sourceUuid then
+                    Nothing
+
+                else
+                    case KnowledgeModel.getQuestion sourceUuid km of
+                        Just source ->
+                            if isValid source && not (EditorContext.isDeleted sourceUuid editorContext) then
+                                Nothing
+
+                            else
+                                Just (Question.getTitle source)
+
+                        Nothing ->
+                            Just sourceUuid
+
+            sourceField =
+                Widgets.selectWithGroups
+                    { id = fieldId uuid "prefillSource"
+                    , label = gettext "Source question" config.locale
+                    , value = sourceUuid
+                    , loose =
+                        ( "", gettext "None" config.locale )
+                            :: Maybe.unwrap [] (\title -> [ ( sourceUuid, title ) ]) invalidSource
+                    , groups = chapterQuestionOptions config editorContext isValid
+                    , onInput =
+                        \value ->
+                            if String.isEmpty value then
+                                setPrefill Nothing
+
+                            else
+                                setPrefill
+                                    (Just
+                                        { sourceQuestionUuid = value
+                                        , template = Maybe.unwrap "" .template mbPrefill
+                                        , integrationOnly = Maybe.unwrap False .integrationOnly mbPrefill
+                                        }
+                                    )
+                    }
+                    |> Field.withHint (gettext "The integration question the answer comes from, or a prefilled list question for the questions of its items." config.locale)
+                    |> Field.withWarning (Maybe.map (\_ -> gettext "This is not a question this one can be prefilled from." config.locale) invalidSource)
+                    |> goTo config editorContext (toMaybe sourceUuid) (gettext "Go to source question" config.locale)
+                    |> Field.toHtml
+
+            details =
+                case mbPrefill of
+                    Just prefill ->
+                        [ let
+                            templateId =
+                                fieldId uuid "prefillTemplate"
+                          in
+                          TemplateEditor.view config.locale
+                            { id = templateId
+                            , label = gettext "Template" config.locale
+                            , value = prefill.template
+                            , onInput = \template -> editPrefill (Just { prefill | template = template })
+                            , hint = Just [ text (prefillTemplateHint config question) ]
+                            , warning = Nothing
+                            , preview =
+                                if config.prefillPreviewOpen uuid then
+                                    Just (prefillPreview config editorContext question)
+
+                                else
+                                    Nothing
+                            , onTemplate = config.onPrefillTemplate uuid
+                            , onPreview = config.onPrefillPreview uuid
+                            , properties = sampleProperties config editorContext question
+                            , cursor = config.cursor templateId
+                            , onCursor = config.onCursor templateId
+                            , onInsert = config.onInsert
+                            }
+                        , Widgets.toggle
+                            { id = fieldId uuid "prefillIntegrationOnly"
+                            , label = gettext "Answer only from integration" config.locale
+                            , checked = prefill.integrationOnly
+                            , onCheck = \checked -> setPrefill (Just { prefill | integrationOnly = checked })
+                            }
+                        ]
+                            ++ prefillUuids config editorContext question prefill editPrefill
+                            ++ List.map (Alert.toHtml << Alert.warning) (PrefillRules.warnings config.locale km question)
+
+                    Nothing ->
+                        []
+        in
+        [ UiForm.collapsibleOpenWhen (Maybe.isJust mbPrefill)
+            { label = gettext "Advanced" config.locale
+            , content =
+                [ UiForm.section
+                    { id = fieldId uuid "prefill"
+                    , legend = gettext "Prefill" config.locale
+                    , content = sourceField :: details
+                    }
+                ]
+            }
+        ]
+
+    else
+        []
+
+
+prefillTemplateHint : Config msg -> Question -> String
+prefillTemplateHint config question =
+    case question of
+        OptionsQuestion _ _ ->
+            gettext "Jinja over `item`, the picked item. It renders the uuid of an answer." config.locale
+
+        MultiChoiceQuestion _ _ ->
+            gettext "Jinja over `item`, the picked item. It renders a JSON array of choice uuids." config.locale
+
+        ListQuestion _ _ ->
+            gettext "Jinja over `item`, the picked item. It renders a JSON array, one new item for each element." config.locale
+
+        IntegrationQuestion _ _ ->
+            gettext "Jinja over `item`, the picked item. It renders a JSON object with value and raw, or a custom answer." config.locale
+
+        _ ->
+            gettext "Jinja over `item`, the picked item. Its output is the answer." config.locale
+
+
+{-| The answers or choices a template names, each with its uuid and a way to
+put it in the template, and a mapping from labels to all of them at once.
+-}
+prefillUuids : Config msg -> EditorContext -> Question -> QuestionPrefill -> (Maybe QuestionPrefill -> msg) -> List (Html msg)
+prefillUuids config editorContext question prefill editPrefill =
+    let
+        uuid =
+            Question.getUuid question
+
+        km =
+            editorContext.kmEditor.knowledgeModel
+
+        options =
+            case question of
+                OptionsQuestion _ _ ->
+                    Just
+                        ( KnowledgeModel.getQuestionAnswers uuid km
+                            |> List.map (\answer -> ( answer.uuid, answer.label ))
+                        , False
+                        )
+
+                MultiChoiceQuestion _ _ ->
+                    Just
+                        ( KnowledgeModel.getQuestionChoices uuid km
+                            |> List.map (\choice -> ( choice.uuid, choice.label ))
+                        , True
+                        )
+
+                _ ->
+                    Nothing
+
+        -- Written where the caret was left in the template, which keeps it
+        -- just after what was written.
+        append text =
+            let
+                templateId =
+                    fieldId uuid "prefillTemplate"
+
+                at =
+                    Maybe.unwrap (String.length prefill.template) Tuple.first (config.cursor templateId)
+            in
+            config.onInsert
+                { fieldId = templateId, caret = at + String.length text }
+                (editPrefill (Just { prefill | template = String.left at prefill.template ++ text ++ String.dropLeft at prefill.template }))
+
+        quote value =
+            "'" ++ String.replace "'" "\\'" value ++ "'"
+    in
+    case options of
+        Just ( entries, multiple ) ->
+            let
+                shown =
+                    List.filterNot (\( entryUuid, _ ) -> EditorContext.isDeleted entryUuid editorContext) entries
+            in
+            if List.isEmpty shown then
+                []
+
+            else
+                let
+                    mapping =
+                        "{ "
+                            ++ String.join ", " (List.map (\( entryUuid, label ) -> quote label ++ ": " ++ quote entryUuid) shown)
+                            ++ " }[item.FIELD]"
+
+                    generated =
+                        if multiple then
+                            "{{ [" ++ mapping ++ "] | tojson }}"
+
+                        else
+                            "{{ " ++ mapping ++ " }}"
+                in
+                [ Field.toHtml
+                    (Field.readOnlyHtml
+                        { id = fieldId uuid "prefillUuids"
+                        , label =
+                            if multiple then
+                                gettext "Choices" config.locale
+
+                            else
+                                gettext "Answers" config.locale
+                        , value =
+                            [ ul [ class "c-km-editor-prefill-uuids" ]
+                                (List.map
+                                    (\( entryUuid, label ) ->
+                                        li []
+                                            [ span [] [ text label ]
+                                            , code [] [ text entryUuid ]
+                                            , Button.toHtml
+                                                (Button.ghost (gettext "Insert" config.locale) (append entryUuid)
+                                                    |> Button.small
+                                                    |> Button.withTestId ("km-editor_prefill-insert_" ++ entryUuid)
+                                                )
+                                            ]
+                                    )
+                                    shown
+                                )
+                            , Button.toHtml
+                                (Button.secondary (gettext "Generate mapping" config.locale) (append generated)
+                                    |> Button.small
+                                    |> Button.withTestId "km-editor_prefill-generate-mapping"
+                                )
+                            ]
+                        }
+                    )
+                ]
+
+        Nothing ->
+            []
+
+
+{-| What the template makes of the first item of its source's sample response.
+-}
+prefillPreview : Config msg -> EditorContext -> Question -> Html msg
+prefillPreview config editorContext question =
+    let
+        km =
+            editorContext.kmEditor.knowledgeModel
+
+        body =
+            case PrefillRules.sampleItem km (prefillListOutput config) question of
+                Nothing ->
+                    [ Alert.toHtml (Alert.warning (gettext "No sample response, the preview is not available" config.locale)) ]
+
+                Just _ ->
+                    case config.prefillTest (Question.getUuid question) of
+                        Success result ->
+                            [ div [ class "c-km-editor-prefill-preview__output" ]
+                                [ Text.muted (gettext "Output" config.locale)
+                                , code [] [ text (Maybe.withDefault "" result.output) ]
+                                ]
+                            , div [ class "c-km-editor-prefill-preview__value" ]
+                                [ Text.muted (gettext "Answer" config.locale)
+                                , text (Maybe.unwrap (gettext "No answer" config.locale) (replyText config km) result.value)
+                                ]
+                            ]
+                                ++ List.map
+                                    (\warning ->
+                                        Alert.toHtml (Alert.warning (Maybe.withDefault warning.code (ServerError.messageToText { locale = config.locale } warning)))
+                                    )
+                                    result.warnings
+
+                        Error message ->
+                            [ Alert.toHtml (Alert.danger message) ]
+
+                        _ ->
+                            [ Text.muted (gettext "Loading..." config.locale) ]
+    in
+    div [ class "c-km-editor-prefill-preview", TestId.attribute "km-editor_prefill-preview" ] body
+
+
+{-| The fields of the sample item, which the template can name: the first item
+of the source integration's test response, or of the prefilled list's output.
+-}
+sampleProperties : Config msg -> EditorContext -> Question -> List String
+sampleProperties config editorContext question =
+    case PrefillRules.sampleItem editorContext.kmEditor.knowledgeModel (prefillListOutput config) question of
+        Just (JsonValue.ObjectValue fields) ->
+            List.map Tuple.first fields
+
+        _ ->
+            []
+
+
+prefillListOutput : Config msg -> String -> Maybe String
+prefillListOutput config listUuid =
+    ActionResult.toMaybe (config.prefillTest listUuid)
+        |> Maybe.andThen .output
+
+
+replyText : Config msg -> KnowledgeModel.KnowledgeModel -> ReplyValue -> String
+replyText config km value =
+    case value of
+        StringReply string ->
+            string
+
+        AnswerReply answerUuid ->
+            KnowledgeModel.getAnswerName km answerUuid
+
+        MultiChoiceReply choiceUuids ->
+            String.join ", " (List.map (KnowledgeModel.getChoiceName km) choiceUuids)
+
+        ItemListReply itemUuids ->
+            String.replace "%s" (String.fromInt (List.length itemUuids)) (ngettext ( "%s new item", "%s new items" ) (List.length itemUuids) config.locale)
+
+        IntegrationReply (IntegrationReplyType.PlainType string) ->
+            string
+
+        IntegrationReply (IntegrationReplyType.IntegrationType string _) ->
+            string
+
+        _ ->
+            ""
 
 
 {-| What changing the type would throw away. A question's children belong to its

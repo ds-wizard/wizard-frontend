@@ -50,19 +50,19 @@ deleteItemTest =
     describe "ProjectQuestionnaire.deleteItem"
         [ test "takes the item out of the list" <|
             \_ ->
-                ProjectQuestionnaire.deleteItem listPath "item" withItems
+                ProjectQuestionnaire.deleteItem listPath "item" Nothing withItems
                     |> .replies
                     |> Dict.get listPath
                     |> Maybe.map .value
                     |> Expect.equal (Just (ItemListReply [ "item2" ]))
         , test "removes the item's replies and labels, and keeps the other item's" <|
             \_ ->
-                ProjectQuestionnaire.deleteItem listPath "item" withItems
+                ProjectQuestionnaire.deleteItem listPath "item" Nothing withItems
                     |> (\q -> ( Dict.keys q.replies, Dict.keys q.labels ))
                     |> Expect.equal ( [ listPath, itemQuestionPath "item2" ], [ itemQuestionPath "item2" ] )
         , test "does nothing for an item no longer there" <|
             \_ ->
-                ProjectQuestionnaire.deleteItem listPath "gone" withItems
+                ProjectQuestionnaire.deleteItem listPath "gone" Nothing withItems
                     |> Expect.equal withItems
         , test "the item's title is found from the list question's template" <|
             \_ ->
@@ -82,14 +82,14 @@ isCurrentVersionTest : Test
 isCurrentVersionTest =
     let
         setList n =
-            ProjectEvent.SetReply { uuid = uuid n, path = listPath, value = ItemListReply [ "item" ], createdAt = Time.millisToPosix n, createdBy = Nothing }
+            ProjectEvent.SetReply { uuid = uuid n, path = listPath, value = ItemListReply [ "item" ], createdAt = Time.millisToPosix n, createdBy = Nothing, provenance = Nothing }
 
         deleteItem : Int -> ProjectEvent
         deleteItem n =
-            ProjectEvent.DeleteItem { uuid = uuid n, path = listPath, itemUuid = "item", itemTitle = Nothing, createdAt = Time.millisToPosix n, createdBy = Nothing }
+            ProjectEvent.DeleteItem { uuid = uuid n, path = listPath, itemUuid = "item", itemTitle = Nothing, createdAt = Time.millisToPosix n, createdBy = Nothing, provenance = Nothing }
 
         setValue n =
-            ProjectEvent.SetReply { uuid = uuid n, path = itemQuestionPath "item", value = StringReply "a", createdAt = Time.millisToPosix n, createdBy = Nothing }
+            ProjectEvent.SetReply { uuid = uuid n, path = itemQuestionPath "item", value = StringReply "a", createdAt = Time.millisToPosix n, createdBy = Nothing, provenance = Nothing }
     in
     describe "ProjectQuestionnaire.isCurrentVersion"
         [ test "a deleted item last is the current version" <|

@@ -33,11 +33,13 @@ build collapsedPaths =
         , questionnaire = questionnaire
         , collapsedPaths = collapsedPaths
         , resourcePageUrl = always "/dashboard"
+        , questionUrl = \path -> "/projects/q?questionPath=" ++ path
         , viewSettings = ViewSettings.all
         , locale = Gettext.defaultLocale
         , knowledgeModelParentMap = KnowledgeModel.createParentMap questionnaire.knowledgeModel
         , integrationPlugins = []
         , builtInIntegrations = []
+        , prefillIndex = Nothing
         }
 
 

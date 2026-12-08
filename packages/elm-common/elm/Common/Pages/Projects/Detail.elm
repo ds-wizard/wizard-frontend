@@ -158,6 +158,9 @@ type alias Model =
     -- already in the questionnaire, not yet in the outbox.
     , typing : Dict String ProjectEvent
 
+    -- A reply typed in a source question, held while its prefill preview is open.
+    , heldTyping : Dict String ProjectEvent
+
     -- While the questionnaire is asked for again after a reconnect, the changes
     -- other people make meanwhile, to apply again on top of it.
     , catchingUp : Maybe (List ProjectEvent)
@@ -198,6 +201,7 @@ initialModel appState uuid =
     , saving = SavingIndicator.init
     , replyDebounces = Dict.empty
     , typing = Dict.empty
+    , heldTyping = Dict.empty
     , catchingUp = Nothing
     , preview = Loading
     , summaryReport = Loading
@@ -408,12 +412,24 @@ updateQuestionnaire cfg appState questionnaireMsg model =
 
                 newModel =
                     { model | questionnaireModel = Success result.model }
+                        |> holdTyping (Questionnaire.typingHold questionnaireMsg)
 
                 savingMessage =
                     Window.setUnloadMessage (gettext "Some changes are still saving." appState.locale)
             in
-            case result.event of
-                Just ((ProjectEvent.SetReply _) as event) ->
+            case ( Questionnaire.typingHold questionnaireMsg, result.event ) of
+                ( Just (Questionnaire.ReleaseTyping path), _ ) ->
+                    case Dict.get path model.heldTyping of
+                        Just event ->
+                            ( result.seed
+                            , addSaving event { newModel | heldTyping = Dict.remove path newModel.heldTyping }
+                            , Cmd.batch [ result.cmd, sendEvent newModel event, savingMessage ]
+                            )
+
+                        Nothing ->
+                            ( result.seed, newModel, result.cmd )
+
+                ( _, Just ((ProjectEvent.SetReply _) as event) ) ->
                     let
                         path =
                             Maybe.withDefault "" (ProjectEvent.getPath event)
@@ -430,17 +446,54 @@ updateQuestionnaire cfg appState questionnaireMsg model =
                     , Cmd.batch [ result.cmd, Cmd.map cfg.wrapMsg debounceCmd, savingMessage ]
                     )
 
-                Just event ->
+                ( _, Just event ) ->
                     ( result.seed
                     , addSaving event newModel
                     , Cmd.batch [ result.cmd, sendEvent newModel event, savingMessage ]
                     )
 
-                Nothing ->
+                ( _, Nothing ) ->
                     ( result.seed, newModel, result.cmd )
 
         _ ->
             ( appState.seed, model, Cmd.none )
+
+
+{-| A reply still being typed in a source question while its prefill preview is
+open: not sent then, as it would overwrite the source after the batch. Cancel
+sends it as it would have been; Apply drops it, the batch having saved the source.
+-}
+holdTyping : Maybe Questionnaire.TypingHold -> Model -> Model
+holdTyping mbHold model =
+    case mbHold of
+        Just (Questionnaire.HoldTyping path) ->
+            case Dict.get path model.typing of
+                Just event ->
+                    { model
+                        | replyDebounces = Dict.remove path model.replyDebounces
+                        , typing = Dict.remove path model.typing
+                        , heldTyping = Dict.insert path event model.heldTyping
+                    }
+
+                Nothing ->
+                    model
+
+        Just (Questionnaire.DropTyping path) ->
+            settleHeld { model | heldTyping = Dict.remove path model.heldTyping }
+
+        _ ->
+            model
+
+
+{-| Nothing waits to be sent any more once a held reply is dropped: saved.
+-}
+settleHeld : Model -> Model
+settleHeld model =
+    if Outbox.isEmpty model.outbox && Dict.isEmpty model.typing && Dict.isEmpty model.heldTyping then
+        { model | saving = SavingIndicator.saved }
+
+    else
+        model
 
 
 sendEvent : Model -> ProjectEvent -> Cmd msg
@@ -565,6 +618,7 @@ updatePage cfg appState msg model =
                             let
                                 ( questionnaireModel, questionnaireCmd ) =
                                     Questionnaire.init appState data.data model.questionnaireLink.path model.questionnaireLink.commentThreadUuid
+                                        |> Tuple.mapFirst Questionnaire.enablePrefill
 
                                 ( newModel, openCmd ) =
                                     loaded

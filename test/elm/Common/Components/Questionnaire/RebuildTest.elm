@@ -20,17 +20,17 @@ value1Path =
 
 setReply : String -> ReplyValue -> ProjectEvent
 setReply path value =
-    ProjectEvent.SetReply { uuid = Uuid.nil, path = path, value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing }
+    ProjectEvent.SetReply { uuid = Uuid.nil, path = path, value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
 
 
 clearReply : String -> ProjectEvent
 clearReply path =
-    ProjectEvent.ClearReply { uuid = Uuid.nil, path = path, createdAt = Time.millisToPosix 0, createdBy = Nothing }
+    ProjectEvent.ClearReply { uuid = Uuid.nil, path = path, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
 
 
 deleteItem : String -> String -> ProjectEvent
 deleteItem path itemUuid =
-    ProjectEvent.DeleteItem { uuid = Uuid.nil, path = path, itemUuid = itemUuid, itemTitle = Nothing, createdAt = Time.millisToPosix 0, createdBy = Nothing }
+    ProjectEvent.DeleteItem { uuid = Uuid.nil, path = path, itemUuid = itemUuid, itemTitle = Nothing, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
 
 
 listPath : String
@@ -123,7 +123,7 @@ unansweredTest =
             \_ ->
                 let
                     after =
-                        ProjectQuestionnaire.deleteItem listPath "item" withItem
+                        ProjectQuestionnaire.deleteItem listPath "item" Nothing withItem
                 in
                 update (deleteItem listPath "item") withItem after
                     |> Expect.equal
@@ -138,7 +138,7 @@ unansweredTest =
                     questionnaire =
                         withValue1 Nothing
                 in
-                update (ProjectEvent.SetPhase { uuid = Uuid.nil, phaseUuid = Nothing, createdAt = Time.millisToPosix 0, createdBy = Nothing }) questionnaire questionnaire
+                update (ProjectEvent.SetPhase { uuid = Uuid.nil, phaseUuid = Nothing, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }) questionnaire questionnaire
                     |> Expect.equal (Rebuild.chapterUnansweredCounts questionnaire)
         , test "starts from a count for every chapter" <|
             \_ ->
@@ -170,8 +170,8 @@ needsRebuildTest =
             \_ ->
                 [ setReply value1Path reply.value
                 , setReply value1Path (MultiChoiceReply [])
-                , ProjectEvent.SetLabels { uuid = Uuid.nil, path = value1Path, value = [], createdAt = Time.millisToPosix 0, createdBy = Nothing }
-                , ProjectEvent.SetPhase { uuid = Uuid.nil, phaseUuid = Nothing, createdAt = Time.millisToPosix 0, createdBy = Nothing }
+                , ProjectEvent.SetLabels { uuid = Uuid.nil, path = value1Path, value = [], createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
+                , ProjectEvent.SetPhase { uuid = Uuid.nil, phaseUuid = Nothing, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
                 ]
                     |> List.map Rebuild.needsRebuild
                     |> Expect.equal [ False, False, False, False ]
@@ -191,7 +191,7 @@ derivedTest =
                         ProjectQuestionnaire.setLabels value1Path [ ProjectQuestionnaire.todoUuid ] (withValue1 Nothing)
 
                     event =
-                        ProjectEvent.SetLabels { uuid = Uuid.nil, path = value1Path, value = [ ProjectQuestionnaire.todoUuid ], createdAt = Time.millisToPosix 0, createdBy = Nothing }
+                        ProjectEvent.SetLabels { uuid = Uuid.nil, path = value1Path, value = [ ProjectQuestionnaire.todoUuid ], createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
                 in
                 Rebuild.updateTodos event labeled []
                     |> List.map .path
@@ -210,13 +210,13 @@ derivedTest =
                     |> Expect.equal []
         , test "a deleted item takes its TODOs with it" <|
             \_ ->
-                Rebuild.updateTodos (deleteItem listPath "item") (ProjectQuestionnaire.deleteItem listPath "item" withItem) (ProjectQuestionnaire.getTodos withItem)
+                Rebuild.updateTodos (deleteItem listPath "item") (ProjectQuestionnaire.deleteItem listPath "item" Nothing withItem) (ProjectQuestionnaire.getTodos withItem)
                     |> Expect.equal []
         , test "a deleted item works the unanswered questions out again" <|
             \_ ->
                 let
                     after =
-                        ProjectQuestionnaire.deleteItem listPath "item" withItem
+                        ProjectQuestionnaire.deleteItem listPath "item" Nothing withItem
                 in
                 Rebuild.updateUnanswered (deleteItem listPath "item") after (Just (ProjectQuestionnaire.getUnansweredQuestions withItem))
                     |> Expect.equal (Just (ProjectQuestionnaire.getUnansweredQuestions after))

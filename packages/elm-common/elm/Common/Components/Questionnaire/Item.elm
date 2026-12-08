@@ -111,7 +111,7 @@ viewHeader locale data flags itemTitle replyString usages usagesMenu =
                         usagesMenu
 
         buttons =
-            if Flags.isReadOnly flags then
+            if Flags.isReadOnly flags || data.locked then
                 []
 
             else
@@ -248,7 +248,7 @@ viewItemsEnd locale data flags replyString =
         -- the items there are, the other makes another.
         [ div [ class "c-questionnaire-items-end" ]
             [ Question.viewItemsCollapse { locale = locale, mbReply = mbReply, questionPath = data.questionPath }
-            , if Flags.isReadOnly flags then
+            , if Flags.isReadOnly flags || data.locked then
                 text ""
 
               else

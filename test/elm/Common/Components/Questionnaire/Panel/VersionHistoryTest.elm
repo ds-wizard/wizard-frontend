@@ -23,17 +23,17 @@ user n =
 
 setReply : Int -> String -> Int -> ProjectEvent
 setReply n path author =
-    ProjectEvent.SetReply { uuid = uuid n, path = path, value = StringReply (String.fromInt n), createdAt = Time.millisToPosix n, createdBy = Just (user author) }
+    ProjectEvent.SetReply { uuid = uuid n, path = path, value = StringReply (String.fromInt n), createdAt = Time.millisToPosix n, createdBy = Just (user author), provenance = Nothing }
 
 
 setPhase : Int -> ProjectEvent
 setPhase n =
-    ProjectEvent.SetPhase { uuid = uuid n, phaseUuid = Nothing, createdAt = Time.millisToPosix n, createdBy = Nothing }
+    ProjectEvent.SetPhase { uuid = uuid n, phaseUuid = Nothing, createdAt = Time.millisToPosix n, createdBy = Nothing, provenance = Nothing }
 
 
 deleteItem : Int -> String -> Int -> ProjectEvent
 deleteItem n path author =
-    ProjectEvent.DeleteItem { uuid = uuid n, path = path, itemUuid = String.fromInt n, itemTitle = Nothing, createdAt = Time.millisToPosix n, createdBy = Just (user author) }
+    ProjectEvent.DeleteItem { uuid = uuid n, path = path, itemUuid = String.fromInt n, itemTitle = Nothing, createdAt = Time.millisToPosix n, createdBy = Just (user author), provenance = Nothing }
 
 
 version : Int -> ProjectVersion
