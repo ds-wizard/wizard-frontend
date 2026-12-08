@@ -54,6 +54,9 @@ type Msg
       -- The hint the arrow keys or the pointer are on, by its index.
     | HighlightTypeHint String (Maybe Int)
     | ChooseTypeHint String ReplyValue
+      -- A custom answer held while it is typed (a source with locked targets),
+      -- given on blur or Enter.
+    | CommitCustomReply String
     | SetPluginReply String String
     | CopyLinkToQuestion String
     | ClearCopiedLink String

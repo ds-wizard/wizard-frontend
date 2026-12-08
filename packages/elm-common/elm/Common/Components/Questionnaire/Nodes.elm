@@ -76,6 +76,7 @@ import Common.Api.Models.KnowledgeModel.Tag as Tag exposing (Tag)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue
 import Common.Api.Models.ProjectQuestionnaire exposing (ProjectQuestionnaire)
 import Common.Components.Questionnaire.Path as Path
+import Common.Components.Questionnaire.Prefill as Prefill
 import Common.Components.Questionnaire.ViewSettings exposing (ViewSettings)
 import Common.Data.BuiltInIntegration as BuiltInIntegration exposing (BuiltInIntegration)
 import Common.Plugins.Plugin exposing (KnowledgeModelIntegrationConnector, Plugin)
@@ -124,6 +125,15 @@ type alias QuestionNodeData =
     , questionSpecificData : QuestionSpecificNodeData
     , nestingType : NestingType
     , tags : List Tag
+
+    -- Where a prefilled question is filled from, whether it is locked to it,
+    -- and the link to the question it is filled from.
+    , prefill : Maybe Prefill.Info
+    , prefillSourceUrl : Maybe String
+
+    -- A source with locked targets: a custom answer typed in it is kept here
+    -- until it is committed, which clears those targets.
+    , holdsCustomReply : Bool
     }
 
 
@@ -247,6 +257,10 @@ type alias ItemHeaderNodeData =
     , parentQuestionUuid : String
     , nestingType : NestingType
     , isCollapsed : Bool
+
+    -- The list is filled only from its integration: its items are not added,
+    -- removed or moved by hand.
+    , locked : Bool
     }
 
 
@@ -266,6 +280,7 @@ type alias ItemEmptyNodeData =
 type alias ItemsEndNodeData =
     { questionPath : String
     , nestingType : NestingType
+    , locked : Bool
     }
 
 
@@ -283,11 +298,18 @@ type alias Context =
     , questionnaire : ProjectQuestionnaire
     , collapsedPaths : Set String
     , resourcePageUrl : String -> String
+
+    -- A question's link in the project, by its path.
+    , questionUrl : String -> String
     , viewSettings : ViewSettings
     , locale : Gettext.Locale
     , knowledgeModelParentMap : KnowledgeModel.ParentMap
     , integrationPlugins : List IntegrationPlugin
     , builtInIntegrations : List BuiltInIntegration
+
+    -- Where prefilling runs (the project's questionnaire), its index; locked
+    -- questions are locked only there.
+    , prefillIndex : Maybe Prefill.Index
     }
 
 
@@ -373,6 +395,9 @@ buildQuestion ctx createNestingType path humanIdentifier order questionUuid =
                             |> List.map (Tag.localize ctx.locale)
                             |> List.sortBy .name
 
+                    prefill =
+                        Prefill.info (Maybe.isJust ctx.prefillIndex) ctx.questionnaire.knowledgeModel ctx.knowledgeModelParentMap questionPath question
+
                     questionNode specific =
                         QuestionNode
                             { humanIdentifier = questionHumanIdentifier
@@ -383,6 +408,9 @@ buildQuestion ctx createNestingType path humanIdentifier order questionUuid =
                             , nestingType = createNestingType ContentNesting
                             , questionSpecificData = specific
                             , tags = tags
+                            , prefill = prefill
+                            , prefillSourceUrl = Maybe.map ctx.questionUrl (Maybe.andThen .sourcePath prefill)
+                            , holdsCustomReply = Maybe.unwrap False (\prefillIndex -> Prefill.hasLockedDependants prefillIndex questionUuid) ctx.prefillIndex
                             }
 
                     ( questionSpecificData, questionTypeNodes ) =
@@ -461,14 +489,19 @@ buildQuestion ctx createNestingType path humanIdentifier order questionUuid =
                                         Dict.get questionPath ctx.questionnaire.replies
                                             |> Maybe.unwrap [] (ReplyValue.getItemUuids << .value)
 
+                                    listLocked =
+                                        Prefill.info (Maybe.isJust ctx.prefillIndex) ctx.questionnaire.knowledgeModel ctx.knowledgeModelParentMap questionPath question
+                                            |> Maybe.unwrap False .locked
+
                                     items =
-                                        List.indexedMap (buildItem ctx createNestingType (path ++ [ questionUuid ]) questionHumanIdentifier questionUuid) itemUuids
+                                        List.indexedMap (buildItem ctx createNestingType (path ++ [ questionUuid ]) questionHumanIdentifier questionUuid listLocked) itemUuids
                                             |> List.concat
 
                                     itemAddNode =
                                         ItemsEndNode
                                             { questionPath = questionPath
                                             , nestingType = createNestingType ContentNesting
+                                            , locked = listLocked
                                             }
                                 in
                                 ( NoQuestionNodeData
@@ -697,8 +730,8 @@ integrationAnswering ctx mbIntegration =
             NotConfigured
 
 
-buildItem : Context -> (NestingType -> NestingType) -> List String -> List String -> String -> Int -> String -> List ContentNode
-buildItem ctx createNestingType path humanIdentifier parentQuestionUuid itemIndex itemUuid =
+buildItem : Context -> (NestingType -> NestingType) -> List String -> List String -> String -> Bool -> Int -> String -> List ContentNode
+buildItem ctx createNestingType path humanIdentifier parentQuestionUuid locked itemIndex itemUuid =
     let
         itemPath =
             Path.toString (path ++ [ itemUuid ])
@@ -715,6 +748,7 @@ buildItem ctx createNestingType path humanIdentifier parentQuestionUuid itemInde
                 , parentQuestionUuid = parentQuestionUuid
                 , nestingType = createNestingType ContentNesting
                 , isCollapsed = itemIsCollapsed
+                , locked = locked
                 }
     in
     if itemIsCollapsed then

@@ -34,6 +34,7 @@ deleteItem itemTitle =
         , itemTitle = itemTitle
         , createdAt = Time.millisToPosix 1795082400000
         , createdBy = Nothing
+        , provenance = Nothing
         }
 
 

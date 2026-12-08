@@ -21,7 +21,9 @@ module Common.Api.Projects exposing
     , getUserSuggestions
     , getVersions
     , post
+    , postEventsBatch
     , postFromTemplate
+    , postPrefill
     , postRevert
     , postVersion
     , putContent
@@ -42,6 +44,7 @@ import Common.Api.Models.ProjectDetail.CommentThread as CommentThread exposing (
 import Common.Api.Models.ProjectDetail.ProjectEvent as ProjectEvent exposing (ProjectEvent)
 import Common.Api.Models.ProjectDetailWrapper as ProjectDetailWrapper exposing (ProjectDetailWrapper)
 import Common.Api.Models.ProjectFile as ProjectFile exposing (ProjectFile)
+import Common.Api.Models.ProjectPrefill as ProjectPrefill exposing (ProjectPrefill)
 import Common.Api.Models.ProjectPreview as ProjectPreview exposing (ProjectPreview)
 import Common.Api.Models.ProjectQuestionnaire as ProjectQuestionnaire exposing (ProjectQuestionnaire)
 import Common.Api.Models.ProjectSettings as ProjectSettings exposing (ProjectSettings)
@@ -213,6 +216,25 @@ putContent appState uuid events =
                 [ ( "events", E.list ProjectEvent.encode events ) ]
     in
     Request.putWhatever (Context.toServerInfo appState) ("/projects/" ++ Uuid.toString uuid ++ "/content") body
+
+
+{-| What prefilling from a source question would change. Saves nothing.
+-}
+postPrefill : Context ctx -> Uuid -> ProjectPrefill.Request -> ToMsg ProjectPrefill msg -> Cmd msg
+postPrefill appState uuid request =
+    Request.post (Context.toServerInfo appState) ("/projects/" ++ Uuid.toString uuid ++ "/prefill") ProjectPrefill.decoder (ProjectPrefill.encodeRequest request)
+
+
+{-| Saves the events in one transaction, all or none, and answers them as saved.
+-}
+postEventsBatch : Context ctx -> Uuid -> List ProjectEvent -> ToMsg (List ProjectEvent) msg -> Cmd msg
+postEventsBatch appState uuid events =
+    let
+        body =
+            E.object
+                [ ( "events", E.list ProjectEvent.encode events ) ]
+    in
+    Request.post (Context.toServerInfo appState) ("/projects/" ++ Uuid.toString uuid ++ "/events/batch") (D.list ProjectEvent.decoder) body
 
 
 delete : Context ctx -> Uuid -> ToMsg () msg -> Cmd msg

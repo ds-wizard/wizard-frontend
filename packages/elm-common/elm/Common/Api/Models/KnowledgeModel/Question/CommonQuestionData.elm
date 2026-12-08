@@ -6,6 +6,7 @@ module Common.Api.Models.KnowledgeModel.Question.CommonQuestionData exposing
     )
 
 import Common.Api.Models.KnowledgeModel.Annotation as Annotation exposing (Annotation)
+import Common.Api.Models.KnowledgeModel.Question.QuestionPrefill as QuestionPrefill exposing (QuestionPrefill)
 import Json.Decode as D exposing (Decoder)
 import Json.Decode.Pipeline as D
 import Json.Encode as E
@@ -21,6 +22,7 @@ type alias CommonQuestionData =
     , referenceUuids : List String
     , expertUuids : List String
     , annotations : List Annotation
+    , prefill : Maybe QuestionPrefill
     }
 
 
@@ -35,6 +37,7 @@ decoder =
         |> D.required "referenceUuids" (D.list D.string)
         |> D.required "expertUuids" (D.list D.string)
         |> D.required "annotations" (D.list Annotation.decoder)
+        |> D.optional "prefill" (D.nullable QuestionPrefill.decoder) Nothing
 
 
 encodeValues : CommonQuestionData -> List ( String, E.Value )
@@ -47,6 +50,7 @@ encodeValues commonData =
     , ( "referenceUuids", E.list E.string commonData.referenceUuids )
     , ( "expertUuids", E.list E.string commonData.expertUuids )
     , ( "annotations", E.list Annotation.encode commonData.annotations )
+    , ( "prefill", E.maybe QuestionPrefill.encode commonData.prefill )
     ]
 
 
@@ -56,3 +60,4 @@ equalContent data1 data2 =
         && (data1.text == data2.text)
         && (data1.requiredPhaseUuid == data2.requiredPhaseUuid)
         && (data1.tagUuids == data2.tagUuids)
+        && (data1.prefill == data2.prefill)

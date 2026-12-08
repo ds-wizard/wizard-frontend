@@ -135,6 +135,51 @@
   gap: var(--ui-space-1);
 }
 
+// PREFILL
+//
+// A question's answers or choices with the uuids a prefill template names them
+// by, one to a line, and what the template makes of a sample item.
+
+.c-km-editor-prefill-uuids {
+  margin: 0 0 var(--ui-space-2);
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-2);
+  }
+
+  code {
+    color: var(--ui-text-muted);
+    overflow-wrap: anywhere;
+  }
+}
+
+.c-km-editor-prefill-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.c-km-editor-prefill-preview__output,
+.c-km-editor-prefill-preview__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+
+  code {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+}
+
 // MOVING AN ENTITY
 //
 // A tree where most entries are somewhere the thing cannot go. That makes the

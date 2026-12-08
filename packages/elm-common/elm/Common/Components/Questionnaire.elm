@@ -1,10 +1,12 @@
 module Common.Components.Questionnaire exposing
     ( Model
     , Msg
+    , TypingHold(..)
     , UpdateConfig
     , ViewConfig
     , addFile
     , applyProjectEvent
+    , enablePrefill
     , hasFiles
     , init
     , initSimple
@@ -19,6 +21,7 @@ module Common.Components.Questionnaire exposing
     , setPhaseMsg
     , setReplies
     , subscriptions
+    , typingHold
     , update
     , updateWithQuestionnaireData
     , updateWithShareData
@@ -88,6 +91,7 @@ import Common.Components.Questionnaire.LocalStorage as LocalStorage
 import Common.Components.Questionnaire.Modal.DeleteVersion as DeleteVersionModal
 import Common.Components.Questionnaire.Modal.FileDelete as FileDelete
 import Common.Components.Questionnaire.Modal.FileUpload as FileUpload
+import Common.Components.Questionnaire.Modal.Prefill as PrefillModal
 import Common.Components.Questionnaire.Modal.Version as VersionModal
 import Common.Components.Questionnaire.Nest as Nest
 import Common.Components.Questionnaire.Nodes as Nodes
@@ -99,6 +103,7 @@ import Common.Components.Questionnaire.Panel.Search as Search
 import Common.Components.Questionnaire.Panel.VersionHistory as VersionHistory
 import Common.Components.Questionnaire.Path as Path
 import Common.Components.Questionnaire.PhaseSelection as PhaseSelection
+import Common.Components.Questionnaire.Prefill as Prefill
 import Common.Components.Questionnaire.Rebuild as Rebuild
 import Common.Components.Questionnaire.RightPanel as RightPanel exposing (RightPanel)
 import Common.Components.Questionnaire.Toolbar as Toolbar
@@ -150,10 +155,18 @@ type alias Model =
     -- without the application state, which is what knows how a page is
     -- addressed.
     , resourcePageUrl : String
+
+    -- A question's own link in this project, with `questionPathPlaceholder`
+    -- where its path goes, for the links between questions the nodes draw.
+    , questionUrl : String
     , chapterUuid : String
     , collapsedPaths : Set String
     , viewSettings : ViewSettings
     , knowledgeModelParentMap : KnowledgeModel.ParentMap
+
+    -- Where prefilling runs (`enablePrefill`): the knowledge model's prefilled
+    -- questions by their source.
+    , prefillIndex : Maybe Prefill.Index
 
     -- Derived, and each kept up to date only as far as an event can move it
     -- (`Rebuild`), so their references hold when nothing changed.
@@ -198,6 +211,7 @@ type alias Model =
     , content : Content.Model
     , fileUpload : FileUpload.Model
     , fileDelete : FileDelete.Model
+    , prefillModal : PrefillModal.Model
     , projectActionModal : PluginModal.Model ProjectCommon
     , questionActionModal : PluginModal.Model ( ProjectCommon, Question, String )
 
@@ -260,10 +274,12 @@ init appState questionnaire mbPath mbCommentThreadUuid =
             , questionnaire = questionnaire
             , kmLocale = kmLocale
             , resourcePageUrl = Routes.toUrl appState (Routes.knowledgeModelsResourcePage questionnaire.knowledgeModelPackage.uuid resourcePagePlaceholder)
+            , questionUrl = Routes.toUrl appState (Routes.projectsDetailQuestionnaire questionnaire.uuid (Just questionPathPlaceholder) Nothing)
             , chapterUuid = chapterUuid
             , collapsedPaths = Set.empty
             , viewSettings = ViewSettings.default
             , knowledgeModelParentMap = KnowledgeModel.createParentMap questionnaire.knowledgeModel
+            , prefillIndex = Nothing
             , chapterUnansweredCounts = Rebuild.chapterUnansweredCounts questionnaire
             , todos = ProjectQuestionnaire.getTodos questionnaire
             , warnings = ProjectQuestionnaire.getWarnings questionnaire
@@ -291,6 +307,7 @@ init appState questionnaire mbPath mbCommentThreadUuid =
             , content = Content.init appState questionActionPlugins
             , fileUpload = FileUpload.init questionnaire.uuid
             , fileDelete = FileDelete.init questionnaire.uuid
+            , prefillModal = PrefillModal.init questionnaire.uuid
             , projectActionModal = PluginModal.initialModel
             , questionActionModal = PluginModal.initialModel
             , viewState =
@@ -399,11 +416,13 @@ rebuild model =
                 , questionnaire = model.questionnaire
                 , collapsedPaths = model.collapsedPaths
                 , resourcePageUrl = \resourcePageUuid -> String.replace resourcePagePlaceholder resourcePageUuid model.resourcePageUrl
+                , questionUrl = \path -> String.replace questionPathPlaceholder path model.questionUrl
                 , viewSettings = model.viewSettings
                 , locale = model.kmLocale
                 , knowledgeModelParentMap = model.knowledgeModelParentMap
                 , integrationPlugins = model.content.integrationPlugins
                 , builtInIntegrations = model.content.builtIns
+                , prefillIndex = model.prefillIndex
                 }
 
         nav =
@@ -417,6 +436,16 @@ rebuild model =
     in
     { model | nav = nav }
         |> setViewState (\state -> { state | structure = Content.structure nodes })
+
+
+{-| Picking an item in a source question previews what it prefills, and
+questions filled only from their integration are locked. Only where the answers
+are the project's own — not in a preview, an import or a version.
+-}
+enablePrefill : Model -> Model
+enablePrefill model =
+    { model | prefillIndex = Just (Prefill.index model.questionnaire.knowledgeModel model.knowledgeModelParentMap) }
+        |> rebuild
 
 
 setViewState : (Content.ViewState -> Content.ViewState) -> Model -> Model
@@ -475,10 +504,14 @@ setKnowledgeModel knowledgeModel model =
 
         withKnowledgeModel =
             { questionnaire | knowledgeModel = knowledgeModel }
+
+        parentMap =
+            KnowledgeModel.createParentMap knowledgeModel
     in
     setQuestionnaire withKnowledgeModel
         { model
-            | knowledgeModelParentMap = KnowledgeModel.createParentMap knowledgeModel
+            | knowledgeModelParentMap = parentMap
+            , prefillIndex = Maybe.map (\_ -> Prefill.index knowledgeModel parentMap) model.prefillIndex
             , chapterUnansweredCounts = Rebuild.chapterUnansweredCounts withKnowledgeModel
             , todos = ProjectQuestionnaire.getTodos withKnowledgeModel
             , warnings = ProjectQuestionnaire.getWarnings withKnowledgeModel
@@ -530,6 +563,10 @@ type Msg
     | ProjectActionModalMsg (PluginModal.Msg ProjectCommon)
     | OpenQuestionActionModal Uuid PluginElement Question String
     | QuestionActionModalMsg (PluginModal.Msg ( ProjectCommon, Question, String ))
+    | OpenPrefill PrefillModal.Pending
+    | PrefillModalMsg PrefillModal.Msg
+    | PrefillApplied String (List ProjectEvent)
+    | PrefillCancelled String
 
 
 openChapterMsg : String -> Msg
@@ -569,6 +606,33 @@ questionnaire again without building it again (the project's tab, returned to).
 restoreScrollMsg : Msg
 restoreScrollMsg =
     RestoreScroll
+
+
+{-| What a message does to a reply still being typed in a source question, for
+the page that sends replies once typing pauses: the preview holds it back, so it
+can't overwrite the source after the batch; Cancel lets it go, as it would have;
+Apply drops it, the batch having saved the source.
+-}
+type TypingHold
+    = HoldTyping String
+    | ReleaseTyping String
+    | DropTyping String
+
+
+typingHold : Msg -> Maybe TypingHold
+typingHold msg =
+    case msg of
+        OpenPrefill pending ->
+            Just (HoldTyping pending.sourcePath)
+
+        PrefillCancelled sourcePath ->
+            Just (ReleaseTyping sourcePath)
+
+        PrefillApplied sourcePath _ ->
+            Just (DropTyping sourcePath)
+
+        _ ->
+            Nothing
 
 
 type alias UpdateConfig msg =
@@ -627,6 +691,13 @@ update appState cfg msg model =
                         , closeRightPanelCmd = dispatch (SetRightPanel RightPanel.None)
                         , openPluginQuestionActionModalCmd = \pluginUuid element question path -> dispatch (OpenQuestionActionModal pluginUuid element question path)
                         , openPluginQuestionActionRightPanelCmd = dispatch << SetRightPanel << RightPanel.PluginQuestionAction
+                        , prefillIndex =
+                            if Maybe.isNothing cfg.mbKmEditorUuid then
+                                model.prefillIndex
+
+                            else
+                                Nothing
+                        , openPrefillCmd = dispatch << OpenPrefill
                         }
                         contentMsg
                         model.content
@@ -1049,6 +1120,7 @@ update appState cfg msg model =
                         , phaseUuid = mbPhaseUuid
                         , createdAt = appState.currentTime
                         , createdBy = Maybe.map UserConfig.toUserSuggestion appState.config.user
+                        , provenance = Nothing
                         }
                 )
 
@@ -1061,6 +1133,7 @@ update appState cfg msg model =
                         , value = labels
                         , createdAt = appState.currentTime
                         , createdBy = Maybe.map UserConfig.toUserSuggestion appState.config.user
+                        , provenance = Nothing
                         }
                 )
 
@@ -1076,6 +1149,28 @@ update appState cfg msg model =
                         model.fileUpload
             in
             { seed = appState.seed, model = { model | fileUpload = fileUpload }, cmd = cmd, event = Nothing }
+
+        OpenPrefill pending ->
+            let
+                ( seed, prefillModal, cmd ) =
+                    PrefillModal.update appState (prefillModalConfig cfg model) (PrefillModal.open pending) model.prefillModal
+            in
+            { seed = seed, model = { model | prefillModal = prefillModal }, cmd = cmd, event = Nothing }
+
+        PrefillModalMsg prefillMsg ->
+            let
+                ( seed, prefillModal, cmd ) =
+                    PrefillModal.update appState (prefillModalConfig cfg model) prefillMsg model.prefillModal
+            in
+            { seed = seed, model = { model | prefillModal = prefillModal }, cmd = cmd, event = Nothing }
+
+        PrefillApplied _ events ->
+            -- Saved by the batch already: applied here, and not sent again.
+            -- Their echo over the websocket applies the same values once more.
+            { seed = appState.seed, model = List.foldl applyProjectEvent model events, cmd = Cmd.none, event = Nothing }
+
+        PrefillCancelled _ ->
+            plain ( model, Cmd.none )
 
         FileDeleteMsg deleteMsg ->
             let
@@ -1101,6 +1196,7 @@ update appState cfg msg model =
                         , value = ReplyValue.FileReply file.uuid
                         , createdAt = appState.currentTime
                         , createdBy = Maybe.map UserConfig.toUserSuggestion appState.config.user
+                        , provenance = Nothing
                         }
             in
             { seed = seed, model = applyProjectEvent event (addFile file model), cmd = Cmd.none, event = Just event }
@@ -1113,6 +1209,7 @@ update appState cfg msg model =
                         , path = path
                         , createdAt = appState.currentTime
                         , createdBy = Maybe.map UserConfig.toUserSuggestion appState.config.user
+                        , provenance = Nothing
                         }
                 )
 
@@ -1421,10 +1518,14 @@ panel's own data asked for again (a question's threads, the version history).
 refresh : AppState -> ProjectQuestionnaire -> Model -> ( Model, Cmd Msg )
 refresh appState questionnaire model =
     let
+        parentMap =
+            KnowledgeModel.createParentMap questionnaire.knowledgeModel
+
         refreshed =
             setQuestionnaire questionnaire
                 { model
-                    | knowledgeModelParentMap = KnowledgeModel.createParentMap questionnaire.knowledgeModel
+                    | knowledgeModelParentMap = parentMap
+                    , prefillIndex = Maybe.map (\_ -> Prefill.index questionnaire.knowledgeModel parentMap) model.prefillIndex
                     , chapterUnansweredCounts = Rebuild.chapterUnansweredCounts questionnaire
                     , todos = ProjectQuestionnaire.getTodos questionnaire
                     , warnings = ProjectQuestionnaire.getWarnings questionnaire
@@ -1503,6 +1604,15 @@ scrollToPathFocusing focus instant path model =
     )
 
 
+prefillModalConfig : UpdateConfig msg -> Model -> PrefillModal.UpdateConfig msg
+prefillModalConfig cfg model =
+    { wrapMsg = cfg.wrapMsg << PrefillModalMsg
+    , questionnaire = model.questionnaire
+    , appliedMsg = \sourcePath events -> cfg.wrapMsg (PrefillApplied sourcePath events)
+    , cancelledMsg = cfg.wrapMsg << PrefillCancelled
+    }
+
+
 {-| Apply an event to the questionnaire — one the user made (`update` has already
 done this), or one from the websocket or an importer — and work out again only
 what it can have changed.
@@ -1522,7 +1632,7 @@ applyProjectEvent event model =
                     ProjectQuestionnaire.clearReplyValue data.path before
 
                 ProjectEvent.DeleteItem data ->
-                    ProjectQuestionnaire.deleteItem data.path data.itemUuid before
+                    ProjectQuestionnaire.deleteItem data.path data.itemUuid data.provenance before
 
                 ProjectEvent.SetPhase data ->
                     ProjectQuestionnaire.setPhaseUuid data.phaseUuid before
@@ -1832,6 +1942,7 @@ dialogs appState cfg model =
                 model.questionnaire
         in
         [ Html.map (cfg.wrapMsg << FileUploadMsg) (FileUpload.view appState model.fileUpload)
+        , Html.map (cfg.wrapMsg << PrefillModalMsg) (PrefillModal.view appState model.questionnaire model.prefillModal)
         , Html.map (cfg.wrapMsg << FileDeleteMsg) (FileDelete.view appState model.fileDelete)
         , Html.map (cfg.wrapMsg << VersionModalMsg) (VersionModal.view appState model.versionModal)
         , Html.map (cfg.wrapMsg << DeleteVersionModalMsg) (DeleteVersionModal.view appState model.deleteVersionModal)
@@ -1977,3 +2088,8 @@ viewPanel appState cfg model =
 resourcePagePlaceholder : String
 resourcePagePlaceholder =
     "__resource-page__"
+
+
+questionPathPlaceholder : String
+questionPathPlaceholder =
+    "__question-path__"

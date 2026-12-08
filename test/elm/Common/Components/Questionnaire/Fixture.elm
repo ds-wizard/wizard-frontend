@@ -73,7 +73,7 @@ value2 =
 
 reply : ReplyValue -> Reply
 reply value =
-    { value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing }
+    { value = value, createdAt = Time.millisToPosix 0, createdBy = Nothing, provenance = Nothing }
 
 
 questionnaire : Dict String Reply -> ProjectQuestionnaire

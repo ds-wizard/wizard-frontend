@@ -7,6 +7,7 @@ module Common.Api.Models.Event.AddQuestionValueEventData exposing
 
 import Common.Api.Models.KnowledgeModel.Annotation as Annotation exposing (Annotation)
 import Common.Api.Models.KnowledgeModel.Question exposing (Question(..))
+import Common.Api.Models.KnowledgeModel.Question.QuestionPrefill as QuestionPrefill exposing (QuestionPrefill)
 import Common.Api.Models.KnowledgeModel.Question.QuestionValidation as QuestionValidation exposing (QuestionValidation)
 import Common.Api.Models.KnowledgeModel.Question.QuestionValueType as QuestionValueType exposing (QuestionValueType)
 import Json.Decode as D exposing (Decoder)
@@ -19,6 +20,7 @@ type alias AddQuestionValueEventData =
     { title : String
     , text : Maybe String
     , requiredPhaseUuid : Maybe String
+    , prefill : Maybe QuestionPrefill
     , tagUuids : List String
     , valueType : QuestionValueType
     , validations : List QuestionValidation
@@ -32,6 +34,7 @@ decoder =
         |> D.required "title" D.string
         |> D.required "text" (D.nullable D.string)
         |> D.required "requiredPhaseUuid" (D.nullable D.string)
+        |> D.optional "prefill" (D.nullable QuestionPrefill.decoder) Nothing
         |> D.required "tagUuids" (D.list D.string)
         |> D.required "valueType" QuestionValueType.decoder
         |> D.required "validations" (D.list QuestionValidation.decoder)
@@ -44,6 +47,7 @@ encode data =
     , ( "title", E.string data.title )
     , ( "text", E.maybe E.string data.text )
     , ( "requiredPhaseUuid", E.maybe E.string data.requiredPhaseUuid )
+    , ( "prefill", E.maybe QuestionPrefill.encode data.prefill )
     , ( "tagUuids", E.list E.string data.tagUuids )
     , ( "valueType", QuestionValueType.encode data.valueType )
     , ( "validations", E.list QuestionValidation.encode data.validations )
@@ -58,6 +62,7 @@ toQuestion uuid data =
         , title = data.title
         , text = data.text
         , requiredPhaseUuid = data.requiredPhaseUuid
+        , prefill = data.prefill
         , tagUuids = data.tagUuids
         , referenceUuids = []
         , expertUuids = []

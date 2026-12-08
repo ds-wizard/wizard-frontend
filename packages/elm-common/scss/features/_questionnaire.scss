@@ -795,6 +795,141 @@
   font-size: var(--ui-text-label);
 }
 
+// A prefilled answer's mark, before the sentence saying where it came from.
+.c-questionnaire-answered-by__icon {
+  margin-inline-end: var(--ui-space-1);
+}
+
+// A question filled only from its integration question: a lock and where from,
+// above its inputs; and an answer given before it was locked, said as such.
+.c-questionnaire-prefill-lock {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  margin-block-end: var(--ui-space-2);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-label);
+}
+
+// The sentence wraps as text, a long question title with it.
+.c-questionnaire-prefill-lock > span:last-child {
+  min-inline-size: 0;
+}
+
+.c-questionnaire-prefill-note {
+  color: var(--ui-warning-on-subtle);
+  font-size: var(--ui-text-label);
+}
+
+// THE PREFILL PREVIEW
+//
+// The rows grouped by where they are, each with its checkbox or the mark of why
+// it has none, the question, and its answer now and after.
+
+.c-questionnaire-prefill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+}
+
+.c-questionnaire-prefill__location {
+  margin-block-end: var(--ui-space-2);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-label);
+  font-weight: var(--ui-weight-semibold);
+}
+
+.c-questionnaire-prefill__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-control);
+}
+
+.c-questionnaire-prefill__row {
+  display: flex;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-3);
+
+  & + & {
+    border-block-start: 1px solid var(--ui-border-subtle);
+  }
+
+  &:not(.is-applied) .c-questionnaire-prefill__proposed {
+    color: var(--ui-text-muted);
+    text-decoration: line-through;
+  }
+}
+
+.c-questionnaire-prefill__control {
+  flex: 0 0 auto;
+  inline-size: 1.25rem;
+  padding-block-start: var(--ui-space-1);
+  text-align: center;
+}
+
+.c-questionnaire-prefill__mark {
+  color: var(--ui-text-muted);
+}
+
+.c-questionnaire-prefill__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+
+.c-questionnaire-prefill__title {
+  font-weight: var(--ui-weight-medium);
+}
+
+.c-questionnaire-prefill__values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-body-sm);
+}
+
+.c-questionnaire-prefill__current {
+  color: var(--ui-text-muted);
+}
+
+.c-questionnaire-prefill__current,
+.c-questionnaire-prefill__proposed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.c-questionnaire-prefill__value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ui-space-1);
+}
+
+.c-questionnaire-prefill__arrow {
+  color: var(--ui-text-muted);
+}
+
+.c-questionnaire-prefill__warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.c-questionnaire-prefill__warning {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  color: var(--ui-warning-on-subtle);
+  font-size: var(--ui-text-label);
+}
+
 // An action in a sentence that stays on the page — "Go to item", a related
 // question: a button that reads as a link.
 .c-questionnaire-text-button {

@@ -42,19 +42,20 @@ import Common.Api.ApiError exposing (ApiError)
 import Common.Api.Models.KnowledgeModel.Question as Question
 import Common.Api.Models.Pagination exposing (Pagination)
 import Common.Api.Models.ProjectDetail.ProjectEvent as ProjectEvent exposing (ProjectEvent)
-import Common.Api.Models.ProjectDetail.Reply.ReplyValue exposing (ReplyValue(..))
-import Common.Api.Models.ProjectDetail.Reply.ReplyValue.IntegrationReplyType as IntegrationReplyType
+import Common.Api.Models.ProjectDetail.Provenance as Provenance exposing (Provenance)
+import Common.Api.Models.ProjectDetail.Reply.ReplyValue exposing (ReplyValue)
 import Common.Api.Models.ProjectQuestionnaire as ProjectQuestionnaire exposing (ProjectQuestionnaire)
 import Common.Api.Models.ProjectVersion as ProjectVersion exposing (ProjectVersion)
 import Common.Api.Models.User as User
 import Common.Api.Models.UserSuggestion exposing (UserSuggestion)
 import Common.Api.Projects as ProjectsApi
+import Common.Components.Questionnaire.Prefill as Prefill
+import Common.Components.Questionnaire.ReplyValueView as ReplyValueView
 import Common.Components.Timestamp as Timestamp
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState exposing (AppState)
 import Common.Data.ProjectUtils as ProjectUtils
 import Common.Routes as Routes
-import Common.Utils.Markdown as Markdown
 import Common.Utils.TimeUtils as TimeUtils
 import Dict exposing (Dict)
 import Gettext exposing (gettext, ngettext)
@@ -720,12 +721,19 @@ viewWhat appState cfg event =
     in
     case event of
         ProjectEvent.SetReply data ->
-            question data.path :: viewReplyValue appState cfg (ProjectEvent.getQuestionUuid event) data.value
+            question data.path
+                :: viewReplyValue appState cfg (ProjectEvent.getQuestionUuid event) data.value
+                ++ viewProvenance appState cfg { cleared = False } data.provenance
 
         ProjectEvent.ClearReply data ->
-            [ question data.path
-            , viewValue (Icon.solid "fa-eraser") [ text (gettext "The answer was cleared." appState.locale) ]
-            ]
+            case viewProvenance appState cfg { cleared = True } data.provenance of
+                [] ->
+                    [ question data.path
+                    , viewValue (Icon.solid "fa-eraser") [ text (gettext "The answer was cleared." appState.locale) ]
+                    ]
+
+                provenance ->
+                    question data.path :: provenance
 
         ProjectEvent.DeleteItem data ->
             [ question data.path
@@ -739,6 +747,7 @@ viewWhat appState cfg event =
                 Nothing ->
                     viewValue (Icon.solid "fa-trash") [ text (gettext "An item was deleted." appState.locale) ]
             ]
+                ++ viewProvenance appState cfg { cleared = False } data.provenance
 
         ProjectEvent.SetPhase data ->
             case Maybe.andThen (\phaseUuid -> Dict.get (Uuid.toString phaseUuid) cfg.questionnaire.knowledgeModel.entities.phases) data.phaseUuid of
@@ -768,70 +777,47 @@ viewValue icon content =
         ]
 
 
-{-| What an item picked from a list is called, which only the question that
-picked it can say.
--}
-itemSelectLabel : AppState -> ViewConfig -> String -> String -> String
-itemSelectLabel appState cfg questionUuid itemUuid =
-    ProjectQuestionnaire.getItemSelectQuestionValueLabel appState cfg.questionnaire questionUuid itemUuid
-
-
-{-| The answer itself, with a mark saying what kind of answer it is — the
-wizard's icons: a written one, a chosen one, each of several chosen ones, a
-file, an item picked from a list.
+{-| The answer itself, with a mark saying what kind of answer it is
+(`ReplyValueView`).
 -}
 viewReplyValue : AppState -> ViewConfig -> Maybe String -> ReplyValue -> List (Html Msg)
 viewReplyValue appState cfg mbQuestionUuid replyValue =
-    let
-        value icon content =
-            viewValue icon [ text content ]
+    ReplyValueView.parts appState cfg.questionnaire mbQuestionUuid replyValue
+        |> List.map (\( icon, content ) -> viewValue icon [ text content ])
 
-        answerLabel answerUuid =
-            Dict.get answerUuid cfg.questionnaire.knowledgeModel.entities.answers
-                |> Maybe.map .label
-                |> Maybe.withDefault (gettext "Deleted answer" appState.locale)
 
-        choiceLabel choiceUuid =
-            Dict.get choiceUuid cfg.questionnaire.knowledgeModel.entities.choices
-                |> Maybe.map .label
-                |> Maybe.withDefault (gettext "Deleted choice" appState.locale)
-    in
-    case replyValue of
-        StringReply reply ->
-            [ value (Icon.regular "fa-pen-to-square") reply ]
+{-| Where a change came from when nobody typed it: the integration its answers
+were prefilled from.
+-}
+viewProvenance : AppState -> ViewConfig -> { cleared : Bool } -> Maybe Provenance -> List (Html Msg)
+viewProvenance appState cfg { cleared } mbProvenance =
+    case Maybe.andThen Provenance.prefillData mbProvenance of
+        Just data ->
+            let
+                name =
+                    case Prefill.integrationName cfg.questionnaire.knowledgeModel (Uuid.toString data.integrationUuid) of
+                        "" ->
+                            gettext "integration" appState.locale
 
-        AnswerReply answerUuid ->
-            [ value (Icon.regular "fa-circle-dot") (answerLabel answerUuid) ]
+                        integrationName ->
+                            integrationName
 
-        MultiChoiceReply choiceUuids ->
-            List.map (value (Icon.regular "fa-square-check") << choiceLabel) choiceUuids
+                words =
+                    if cleared then
+                        gettext "Cleared by %s prefill" appState.locale
 
-        IntegrationReply integrationReply ->
-            case integrationReply of
-                IntegrationReplyType.PlainType reply ->
-                    [ value (Icon.regular "fa-pen-to-square") reply ]
+                    else
+                        gettext "Via %s prefill" appState.locale
+            in
+            [ viewValue prefillIcon (String.formatHtml words [ strong [] [ text name ] ]) ]
 
-                IntegrationReplyType.IntegrationType reply _ ->
-                    [ value (Icon.solid "fa-link") (Markdown.toString reply) ]
-
-        ItemSelectReply itemUuid ->
-            case mbQuestionUuid of
-                Just questionUuid ->
-                    [ value (Icon.regular "fa-square-caret-down") (itemSelectLabel appState cfg questionUuid itemUuid) ]
-
-                Nothing ->
-                    [ value (Icon.regular "fa-square-caret-down") (gettext "Item" appState.locale) ]
-
-        FileReply fileUuid ->
-            case ProjectQuestionnaire.getFile cfg.questionnaire fileUuid of
-                Just file ->
-                    [ value (Icon.solid "fa-file") file.fileName ]
-
-                Nothing ->
-                    [ value (Icon.solid "fa-file") (gettext "Deleted file" appState.locale) ]
-
-        ItemListReply _ ->
+        Nothing ->
             []
+
+
+prefillIcon : Icon.Icon
+prefillIcon =
+    Icon.solid "fa-wand-magic-sparkles"
 
 
 {-| What the dialog showing this change is called: when it happened, after the

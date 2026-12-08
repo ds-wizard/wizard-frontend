@@ -64,6 +64,7 @@ commonData uuid title =
     , referenceUuids = []
     , expertUuids = []
     , annotations = []
+    , prefill = Nothing
     }
 
 

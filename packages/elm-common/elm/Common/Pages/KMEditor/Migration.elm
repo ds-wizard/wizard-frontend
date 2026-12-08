@@ -46,6 +46,7 @@ import Common.Api.Models.KnowledgeModel.Integration.KeyValuePair as KeyValuePair
 import Common.Api.Models.KnowledgeModel.Integration.PluginIntegrationData exposing (PluginIntegrationData)
 import Common.Api.Models.KnowledgeModel.MetricMeasure exposing (MetricMeasure)
 import Common.Api.Models.KnowledgeModel.Question as Question exposing (Question)
+import Common.Api.Models.KnowledgeModel.Question.QuestionPrefill exposing (QuestionPrefill)
 import Common.Api.Models.KnowledgeModel.Question.QuestionValidation as QuestionValidation exposing (QuestionValidation)
 import Common.Api.Models.KnowledgeModel.Question.QuestionValueType as QuestionValueType exposing (QuestionValueType)
 import Common.Api.Models.KnowledgeModel.Reference as Reference
@@ -606,6 +607,9 @@ eventFields appState migration event =
                 ++ editing "question-tags" (gettext "Question tags" locale) (names km (Maybe.unwrap [] Question.getTagUuids before)) (Maybe.map (names km) tags)
                 ++ editing "references" (gettext "References" locale) (names km (Maybe.unwrap [] Question.getReferenceUuids before)) (Maybe.map (names km) references)
                 ++ editing "experts" (gettext "Experts" locale) (names km (Maybe.unwrap [] Question.getExpertUuids before)) (Maybe.map (names km) experts)
+
+        questionPrefill before prefill =
+            editing "prefill" (gettext "Prefill" locale) (prefillText locale km (Maybe.andThen Question.getPrefill before)) (Maybe.map (prefillText locale km) prefill)
     in
     case event.content of
         AddKnowledgeModelEvent data ->
@@ -645,6 +649,7 @@ eventFields appState migration event =
                     , arriving "text" (gettext "Text" locale) (Maybe.withDefault "" (AddQuestionEventData.map .text .text .text .text .text .text .text data))
                     , arriving "required-phase" (gettext "Required phase" locale) (names km (maybeList (AddQuestionEventData.map .requiredPhaseUuid .requiredPhaseUuid .requiredPhaseUuid .requiredPhaseUuid .requiredPhaseUuid .requiredPhaseUuid .requiredPhaseUuid data)))
                     , arriving "question-tags" (gettext "Question tags" locale) (names km (AddQuestionEventData.map .tagUuids .tagUuids .tagUuids .tagUuids .tagUuids .tagUuids .tagUuids data))
+                    , arriving "prefill" (gettext "Prefill" locale) (prefillText locale km (AddQuestionEventData.map .prefill .prefill .prefill .prefill .prefill .prefill .prefill data))
                     ]
             in
             common
@@ -662,6 +667,7 @@ eventFields appState migration event =
                 (EventField.getValue (EditQuestionEventData.map .tagUuids .tagUuids .tagUuids .tagUuids .tagUuids .tagUuids .tagUuids data))
                 (EventField.getValue (EditQuestionEventData.map .referenceUuids .referenceUuids .referenceUuids .referenceUuids .referenceUuids .referenceUuids .referenceUuids data))
                 (EventField.getValue (EditQuestionEventData.map .expertUuids .expertUuids .expertUuids .expertUuids .expertUuids .expertUuids .expertUuids data))
+                ++ questionPrefill question (EventField.getValue (EditQuestionEventData.map .prefill .prefill .prefill .prefill .prefill .prefill .prefill data))
                 ++ EditQuestionEventData.map
                     (editOptions locale km editing question)
                     (editList locale km editing question)
@@ -1026,6 +1032,24 @@ editFile locale editing question data =
 --
 -- Everything is drawn as a string and diffed as one. A uuid on the screen tells
 -- nobody anything, so a list of them becomes the names they stand for.
+
+
+prefillText : Gettext.Locale -> KnowledgeModel.KnowledgeModel -> Maybe QuestionPrefill -> String
+prefillText locale km mbPrefill =
+    case mbPrefill of
+        Just prefill ->
+            nameOf km prefill.sourceQuestionUuid
+                ++ ": "
+                ++ prefill.template
+                ++ (if prefill.integrationOnly then
+                        " (" ++ gettext "Answer only from integration" locale ++ ")"
+
+                    else
+                        ""
+                   )
+
+        Nothing ->
+            ""
 
 
 maybeList : Maybe a -> List a

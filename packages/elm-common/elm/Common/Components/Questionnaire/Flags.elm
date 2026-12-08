@@ -6,7 +6,9 @@ module Common.Components.Questionnaire.Flags exposing
     , hasCopiedLink
     , hasTodo
     , isHighlighted
+    , isLocked
     , isReadOnly
+    , isReplyReadOnly
     , showActions
     , showAnsweredBy
     , showMetricValues
@@ -15,6 +17,7 @@ module Common.Components.Questionnaire.Flags exposing
     , withCommentsOpen
     , withCopiedLink
     , withHighlight
+    , withLocked
     , withTodo
     )
 
@@ -75,6 +78,14 @@ withHighlight value =
     set value highlightMask
 
 
+{-| The question is filled only from its integration question: its answer can't
+be given or cleared by hand, while its TODO and comments stay.
+-}
+withLocked : Bool -> Flags -> Flags
+withLocked value =
+    set value lockedMask
+
+
 withCopiedLink : Bool -> Flags -> Flags
 withCopiedLink value =
     set value copiedLinkMask
@@ -88,6 +99,19 @@ commentsEnabled =
 isReadOnly : Flags -> Bool
 isReadOnly =
     has readOnlyMask
+
+
+isLocked : Flags -> Bool
+isLocked =
+    has lockedMask
+
+
+{-| The answer can't be changed here: the whole questionnaire is read-only, or
+the question is locked to its integration question.
+-}
+isReplyReadOnly : Flags -> Bool
+isReplyReadOnly flags =
+    isReadOnly flags || isLocked flags
 
 
 showActions : Flags -> Bool
@@ -192,6 +216,11 @@ highlightMask =
 copiedLinkMask : Int
 copiedLinkMask =
     1024
+
+
+lockedMask : Int
+lockedMask =
+    2048
 
 
 set : Bool -> Int -> Flags -> Flags

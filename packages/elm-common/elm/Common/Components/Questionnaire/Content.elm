@@ -46,6 +46,7 @@ import Common.Api.Models.ProjectDetail.ProjectEvent as ProjectEvent exposing (Pr
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue exposing (ReplyValue(..))
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue.IntegrationReplyType as IntegrationReplyType
 import Common.Api.Models.ProjectFileSimple as ProjectFileSimple
+import Common.Api.Models.ProjectPrefill as ProjectPrefill
 import Common.Api.Models.ProjectQuestionnaire as ProjectQuestionnaire exposing (ProjectQuestionnaire)
 import Common.Api.Models.TypeHintRequest as TypeHintRequest
 import Common.Api.Models.UserSuggestion exposing (UserSuggestion)
@@ -56,8 +57,10 @@ import Common.Components.Markdown as Markdown
 import Common.Components.Questionnaire.ContentMsg exposing (FileConfig, ItemEventData, Msg(..), PluginQuestionActionData, QuestionActions, TypeHints)
 import Common.Components.Questionnaire.Flags as Flags exposing (Flags)
 import Common.Components.Questionnaire.Item as Item
+import Common.Components.Questionnaire.Modal.Prefill as PrefillModal
 import Common.Components.Questionnaire.Nest as Nest
 import Common.Components.Questionnaire.Nodes exposing (ChapterLinksNodeData, ChapterNodeData, ContentNode(..), IntegrationAnswering(..), IntegrationPlugin, QuestionNodeData, QuestionSpecificNodeData(..))
+import Common.Components.Questionnaire.Prefill as Prefill
 import Common.Components.Questionnaire.Question as Question
 import Common.Components.Questionnaire.ReplyString as ReplyString
 import Common.Data.AppState as AppState exposing (AppState)
@@ -113,6 +116,10 @@ type alias Model =
     -- The integrations the client has built in, answered from hints. Both
     -- lists are read once from the app state, for `Nodes.build`.
     , builtIns : List BuiltInIntegration
+
+    -- A custom answer being typed in a source with locked targets, by its
+    -- path: it is not saved as it is typed, because giving it clears them.
+    , customDraft : Maybe ( String, String )
     }
 
 
@@ -137,6 +144,7 @@ init appState questionActionPlugins =
                     }
                 )
     , builtIns = appState.extensions.integrations
+    , customDraft = Nothing
     }
 
 
@@ -193,6 +201,11 @@ type alias UpdateConfig msg =
     , deleteFileCmd : Uuid -> String -> String -> Cmd msg
     , openPluginQuestionActionModalCmd : Uuid -> PluginElement -> Question.Question -> String -> Cmd msg
     , openPluginQuestionActionRightPanelCmd : PluginQuestionActionData -> Cmd msg
+
+    -- Where prefilling runs (the project's questionnaire): its index, and how
+    -- the preview of a source's change is opened instead of saving it.
+    , prefillIndex : Maybe Prefill.Index
+    , openPrefillCmd : PrefillModal.Pending -> Cmd msg
     }
 
 
@@ -214,7 +227,68 @@ update appState cfg msg model =
             { seed = seed, model = newModel, cmd = cmd, event = Just (toEvent uuid) }
 
         setReply path value uuid =
-            ProjectEvent.SetReply { uuid = uuid, path = path, value = value, createdAt = appState.currentTime, createdBy = createdBy appState }
+            ProjectEvent.SetReply { uuid = uuid, path = path, value = value, createdAt = appState.currentTime, createdBy = createdBy appState, provenance = Nothing }
+
+        -- The source question at the path, when picking in it prefills others.
+        prefillSource path =
+            case cfg.prefillIndex of
+                Just prefillIndex ->
+                    let
+                        questionUuid =
+                            Maybe.withDefault "" (List.last (String.split "." path))
+                    in
+                    if Prefill.isSource prefillIndex questionUuid then
+                        Just { questionUuid = questionUuid, lockedDependants = Prefill.hasLockedDependants prefillIndex questionUuid }
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        openPrefill path sourceValue request =
+            let
+                integrationUuid =
+                    KnowledgeModel.getQuestion (Maybe.withDefault "" (List.last (String.split "." path))) cfg.questionnaire.knowledgeModel
+                        |> Maybe.andThen Question.getIntegrationUuid
+                        |> Maybe.withDefault ""
+            in
+            cfg.openPrefillCmd
+                { sourcePath = path
+                , sourceValue = sourceValue
+                , request = request
+                , integrationUuid = integrationUuid
+                }
+
+        -- A picked item in a source is previewed, not saved.
+        prefillPick path value =
+            case ( prefillSource path, value ) of
+                ( Just _, IntegrationReply (IntegrationReplyType.IntegrationType selected raw) ) ->
+                    Just (openPrefill path (Just value) (ProjectPrefill.SingleRequest { sourcePath = path, item = { value = selected, raw = raw } }))
+
+                _ ->
+                    Nothing
+
+        prefillClearByPlain path value =
+            case value of
+                IntegrationReply (IntegrationReplyType.PlainType _) ->
+                    prefillClear path (Just value)
+
+                _ ->
+                    Nothing
+
+        -- Clearing a source, or giving it a custom answer, clears its locked targets.
+        prefillClear path sourceValue =
+            case prefillSource path of
+                Just source ->
+                    if source.lockedDependants then
+                        Just (openPrefill path sourceValue (ProjectPrefill.ClearRequest { sourcePath = path }))
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
     in
     case msg of
         OpenChapter chapterUuid ->
@@ -241,7 +315,12 @@ update appState cfg msg model =
             withEvent model Cmd.none (setReply path value)
 
         ClearReply path ->
-            withEvent model Cmd.none (\uuid -> ProjectEvent.ClearReply { uuid = uuid, path = path, createdAt = appState.currentTime, createdBy = createdBy appState })
+            case prefillClear path Nothing of
+                Just cmd ->
+                    plain { model | customDraft = Nothing } cmd
+
+                Nothing ->
+                    withEvent model Cmd.none (\uuid -> ProjectEvent.ClearReply { uuid = uuid, path = path, createdAt = appState.currentTime, createdBy = createdBy appState, provenance = Nothing })
 
         AddItem path itemUuids ->
             let
@@ -283,6 +362,7 @@ update appState cfg msg model =
                                 , itemTitle = itemTitle
                                 , createdAt = appState.currentTime
                                 , createdBy = createdBy appState
+                                , provenance = Nothing
                                 }
                     in
                     withEvent { model | removeItem = Nothing } Cmd.none deleteItemEvent
@@ -358,7 +438,11 @@ update appState cfg msg model =
                 newModel =
                     { model | typeHints = typeHints, typeHintsDebounce = debounce }
             in
-            if allowCustomReply then
+            if allowCustomReply && Maybe.unwrap False .lockedDependants (prefillSource path) then
+                -- Giving it clears the locked targets: held until it is committed.
+                plain { newModel | customDraft = Just ( path, ReplyValue.getStringReply value ) } (Cmd.map cfg.wrapMsg debounceCmd)
+
+            else if allowCustomReply then
                 -- A custom reply is a reply as it is typed, as well as a search.
                 withEvent newModel (Cmd.map cfg.wrapMsg debounceCmd) (setReply path value)
 
@@ -407,12 +491,65 @@ update appState cfg msg model =
                     plain model Cmd.none
 
         ChooseTypeHint path value ->
-            withEvent { model | typeHints = Nothing } Cmd.none (setReply path value)
+            case prefillPick path value of
+                Just cmd ->
+                    plain { model | typeHints = Nothing, customDraft = Nothing } cmd
+
+                Nothing ->
+                    withEvent { model | typeHints = Nothing } Cmd.none (setReply path value)
+
+        CommitCustomReply path ->
+            case model.customDraft of
+                Just ( draftPath, draft ) ->
+                    if draftPath == path then
+                        let
+                            current =
+                                Dict.get path cfg.questionnaire.replies
+                                    |> Maybe.unwrap "" (.value >> ReplyValue.getStringReply)
+
+                            committed =
+                                { model | customDraft = Nothing, typeHints = Nothing }
+                        in
+                        if draft == current then
+                            plain committed Cmd.none
+
+                        else
+                            let
+                                sourceValue =
+                                    if String.isEmpty draft then
+                                        Nothing
+
+                                    else
+                                        Just (IntegrationReply (IntegrationReplyType.PlainType draft))
+                            in
+                            case ( prefillClear path sourceValue, sourceValue ) of
+                                ( Just cmd, _ ) ->
+                                    plain committed cmd
+
+                                -- No longer a source with locked targets: saved as any custom answer.
+                                ( Nothing, Just value ) ->
+                                    withEvent committed Cmd.none (setReply path value)
+
+                                ( Nothing, Nothing ) ->
+                                    withEvent committed Cmd.none (\uuid -> ProjectEvent.ClearReply { uuid = uuid, path = path, createdAt = appState.currentTime, createdBy = createdBy appState, provenance = Nothing })
+
+                    else
+                        plain { model | typeHints = Nothing } Cmd.none
+
+                Nothing ->
+                    plain { model | typeHints = Nothing } Cmd.none
 
         SetPluginReply path replyString ->
             case D.decodeString ReplyValue.decoder replyString of
                 Ok value ->
-                    withEvent model Cmd.none (setReply path value)
+                    -- A picked item previews what it fills; a plain answer
+                    -- previews the clears of the locked targets, as a typed one does.
+                    case Maybe.orElse (prefillClearByPlain path value) (prefillPick path value) of
+                        Just cmd ->
+                            plain model cmd
+
+                        Nothing ->
+                            withEvent model Cmd.none (setReply path value)
 
                 Err _ ->
                     plain model Cmd.none
@@ -752,6 +889,7 @@ viewQuestion ctx data =
                 |> Flags.withTodo (ProjectQuestionnaire.hasTodo questionnaire path)
                 |> Flags.withHighlight (ctx.state.highlightedPath == Just path)
                 |> Flags.withCopiedLink (ctx.model.copiedLinkPath == Just path)
+                |> Flags.withLocked (Maybe.unwrap False .locked data.prefill)
 
         actions =
             case ctx.state.openActions of
@@ -846,8 +984,22 @@ viewIntegration ctx actions data flags answeredAt replyString commentCount =
 
                         Nothing ->
                             ctx.model.typeHintsNothing
+
+                -- A custom answer held while it is typed is shown in place of the
+                -- saved one; nothing else about the reply changes.
+                shownReplyString =
+                    case ctx.model.customDraft of
+                        Just ( draftPath, draft ) ->
+                            if data.holdsCustomReply && draftPath == data.questionPath then
+                                ReplyString.withDraft draft replyString
+
+                            else
+                                replyString
+
+                        Nothing ->
+                            replyString
             in
-            Lazy.lazy8 Question.viewIntegrationApi ctx.locale actions data flags typeHints answeredAt replyString commentCount
+            Lazy.lazy8 Question.viewIntegrationApi ctx.locale actions data flags typeHints answeredAt shownReplyString commentCount
 
         AnsweredByPlugin _ ->
             Lazy.lazy8 Question.viewIntegrationPlugin ctx.locale actions data flags answeredAt replyString ctx.project commentCount

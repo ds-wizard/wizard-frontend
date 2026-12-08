@@ -18,6 +18,7 @@ module Common.Api.Models.KnowledgeModel.Question exposing
     , getItemTemplateQuestionUuids
     , getListQuestionUuid
     , getMaxSize
+    , getPrefill
     , getReferenceUuids
     , getRequiredPhaseUuid
     , getTagUuids
@@ -49,6 +50,7 @@ import Common.Api.Models.KnowledgeModel.Question.ItemSelectQuestionData as ItemS
 import Common.Api.Models.KnowledgeModel.Question.ListQuestionData as ListQuestionData exposing (ListQuestionData)
 import Common.Api.Models.KnowledgeModel.Question.MultiChoiceQuestionData as MultiChoiceQuestionData exposing (MultiChoiceQuestionData)
 import Common.Api.Models.KnowledgeModel.Question.OptionsQuestionData as OptionsQuestionData exposing (OptionsQuestionData)
+import Common.Api.Models.KnowledgeModel.Question.QuestionPrefill exposing (QuestionPrefill)
 import Common.Api.Models.KnowledgeModel.Question.QuestionType as QuestionType exposing (QuestionType(..))
 import Common.Api.Models.KnowledgeModel.Question.QuestionValidation as QuestionValidation exposing (QuestionValidation)
 import Common.Api.Models.KnowledgeModel.Question.QuestionValueType exposing (QuestionValueType)
@@ -402,6 +404,11 @@ getTypeString question =
 getRequiredPhaseUuid : Question -> Maybe String
 getRequiredPhaseUuid =
     getCommonQuestionData >> .requiredPhaseUuid
+
+
+getPrefill : Question -> Maybe QuestionPrefill
+getPrefill =
+    getCommonQuestionData >> .prefill
 
 
 getTagUuids : Question -> List String

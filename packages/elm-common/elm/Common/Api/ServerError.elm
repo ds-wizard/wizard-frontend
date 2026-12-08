@@ -7,6 +7,7 @@ module Common.Api.ServerError exposing
     , decoder
     , forbiddenMessage
     , getUserFormErrorData
+    , messageDecoder
     , messageToReadable
     , messageToText
     , tooManyRequestsErrorDecoder
@@ -433,6 +434,52 @@ messageToReadable appState message =
 
         "error.validation.project_event_value_validation" ->
             Just <| gettext "The value does not pass the validation of the question." appState.locale
+
+        "error.validation.project_event_locked_question" ->
+            Just <| gettext "The question is filled only from its integration question." appState.locale
+
+        "error.validation.project_event_provenance_source" ->
+            Just <| gettext "The answer says it was prefilled from a question that is not an integration question of that integration." appState.locale
+
+        "error.validation.project_prefill_source" ->
+            Just <| gettext "The question is not an integration question of the project." appState.locale
+
+        -- Prefill
+        "warning.prefill.template_failed" ->
+            Just <| String.format (gettext "The prefill template failed: %s" appState.locale) message.params
+
+        "warning.prefill.invalid_json" ->
+            Just <| String.format (gettext "The output is not valid JSON: '%s'" appState.locale) message.params
+
+        "warning.prefill.unexpected_json" ->
+            Just <|
+                case message.params of
+                    [ "an array", output ] ->
+                        String.format (gettext "The output is not an array: '%s'" appState.locale) [ output ]
+
+                    [ "an array of choice UUIDs", output ] ->
+                        String.format (gettext "The output is not an array of choice UUIDs: '%s'" appState.locale) [ output ]
+
+                    [ "an object with value and raw", output ] ->
+                        String.format (gettext "The output is not an object with value and raw: '%s'" appState.locale) [ output ]
+
+                    _ ->
+                        gettext "The output does not have the expected form." appState.locale
+
+        "warning.prefill.unknown_answer" ->
+            Just <| String.format (gettext "'%s' is not one of the answers of '%s'" appState.locale) message.params
+
+        "warning.prefill.unknown_choice" ->
+            Just <| String.format (gettext "'%s' is not one of the choices of '%s'" appState.locale) message.params
+
+        "warning.prefill.custom_reply_disabled" ->
+            Just <| String.format (gettext "'%s' is not an item and '%s' does not allow a custom answer" appState.locale) message.params
+
+        "warning.prefill.reference_cleared" ->
+            Just <| String.format (gettext "The reference in '%s' will be cleared" appState.locale) message.params
+
+        "warning.prefill.too_many_items" ->
+            Just <| String.format (gettext "Only the first %s new items are prefilled" appState.locale) message.params
 
         "error.validation.project_file_question_absence_or_wrong_type" ->
             Just <| gettext "The question does not exist or is not a file question." appState.locale

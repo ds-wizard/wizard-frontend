@@ -23,6 +23,7 @@ import Common.Api.Models.ProjectDetail.ProjectEvent exposing (ProjectEvent(..))
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue exposing (ReplyValue(..), getItemUuids)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue.IntegrationReplyType as IntegrationReplyType
 import Common.Api.Models.ProjectQuestionnaire exposing (ProjectQuestionnaire)
+import Common.Components.Questionnaire.Prefill as Prefill
 import Common.Data.AppState exposing (AppState)
 import Common.Data.ImporterEvent exposing (ImporterEvent(..))
 import Dict exposing (Dict)
@@ -54,8 +55,11 @@ convertToQuestionnaireEvents appState questionnaire importerEventsResult =
     case importerEventsResult of
         Ok importerEvents ->
             let
+                parentMap =
+                    KnowledgeModel.createParentMap questionnaire.knowledgeModel
+
                 ( newSeed, _, importerResult ) =
-                    List.foldl (foldCreateEvent appState questionnaire) ( appState.seed, Dict.empty, initialResult ) importerEvents
+                    List.foldl (foldCreateEvent appState questionnaire parentMap) ( appState.seed, Dict.empty, initialResult ) importerEvents
             in
             ( newSeed, importerResult )
 
@@ -66,11 +70,41 @@ convertToQuestionnaireEvents appState questionnaire importerEventsResult =
 foldCreateEvent :
     AppState
     -> ProjectQuestionnaire
+    -> KnowledgeModel.ParentMap
     -> ImporterEvent
     -> ( Seed, Dict String (List String), ImporterResult )
     -> ( Seed, Dict String (List String), ImporterResult )
-foldCreateEvent appState questionnaire importerEvent result =
-    createEvent appState questionnaire importerEvent result
+foldCreateEvent appState questionnaire parentMap importerEvent (( seed, items, importerResult ) as result) =
+    let
+        path =
+            importerEventPath importerEvent
+    in
+    -- The server refuses a change to a question filled only from its
+    -- integration question, unless the prefill of that question made it.
+    if Prefill.isLockedPath questionnaire.knowledgeModel parentMap path then
+        ( seed, items, { importerResult | errors = importerResult.errors ++ [ String.format (gettext "This question is filled only from its integration question: %s" appState.locale) [ path ] ] } )
+
+    else
+        createEvent appState questionnaire importerEvent result
+
+
+importerEventPath : ImporterEvent -> String
+importerEventPath importerEvent =
+    case importerEvent of
+        ReplyString data ->
+            data.path
+
+        ReplyList data ->
+            data.path
+
+        ReplyIntegration data ->
+            data.path
+
+        ReplyItemSelect data ->
+            data.path
+
+        AddItem data ->
+            data.path
 
 
 createEvent :
@@ -96,6 +130,7 @@ createEvent appState questionnaire importerEvent ( seed, items, importerResult )
                 , value = value
                 , createdAt = appState.currentTime
                 , createdBy = Nothing
+                , provenance = Nothing
                 }
 
         questionNotFound path =

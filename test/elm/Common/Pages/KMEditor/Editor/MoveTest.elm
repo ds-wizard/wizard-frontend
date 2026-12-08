@@ -95,7 +95,7 @@ events =
         questionUuid
         (AddQuestionEvent
             (AddQuestionEventData.AddQuestionOptionsEvent
-                { title = "Question", text = Nothing, requiredPhaseUuid = Nothing, tagUuids = [], annotations = [] }
+                { title = "Question", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], annotations = [] }
             )
         )
     , event questionUuid
@@ -105,7 +105,7 @@ events =
         followUpUuid
         (AddQuestionEvent
             (AddQuestionEventData.AddQuestionOptionsEvent
-                { title = "Follow-up", text = Nothing, requiredPhaseUuid = Nothing, tagUuids = [], annotations = [] }
+                { title = "Follow-up", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], annotations = [] }
             )
         )
     ]

@@ -49,6 +49,7 @@ import Common.Api.Models.KnowledgeModel.Metric exposing (Metric)
 import Common.Api.Models.KnowledgeModel.Question as Question
 import Common.Api.Models.KnowledgeModel.Question.QuestionValidation as QuestionValidation
 import Common.Api.Models.KnowledgeModel.Question.QuestionValueType as QuestionValueType
+import Common.Api.Models.ProjectDetail.Provenance as Provenance
 import Common.Api.Models.ProjectDetail.Reply exposing (Reply)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue exposing (ReplyValue(..))
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue.IntegrationReplyType as IntegrationReplyType
@@ -61,6 +62,7 @@ import Common.Components.Questionnaire.Flags as Flags exposing (Flags)
 import Common.Components.Questionnaire.Nest as Nest
 import Common.Components.Questionnaire.Nodes as Nodes exposing (IntegrationAnswering(..), IntegrationPluginData, QuestionExtraCrossReference, QuestionExtraData, QuestionExtraUrlReference, QuestionNodeData, QuestionSpecificNodeData(..))
 import Common.Components.Questionnaire.Path as Path
+import Common.Components.Questionnaire.Prefill as Prefill
 import Common.Components.Questionnaire.ReplyString as ReplyString
 import Common.Plugins.Plugin exposing (ProjectQuestionActionConnectorType(..))
 import Common.Plugins.PluginElement as PluginElement
@@ -133,7 +135,7 @@ viewOptions locale actions node flags answeredAt replyString commentCount =
                 answers
             )
         , viewClearReply { locale = locale, answered = answered, questionPath = node.questionPath, flags = flags }
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         , mbAnswer
             |> Maybe.andThen .advice
             |> Maybe.unwrap (text "") (\advice -> div [ class "c-questionnaire-advice" ] [ Markdown.view { headingOffset = 3 } advice ])
@@ -166,7 +168,7 @@ viewAnswer props order answer =
             , id (fieldName ++ "_" ++ answer.uuid)
             , name fieldName
             , checked isSelected
-            , disabled (Flags.isReadOnly props.flags)
+            , disabled (Flags.isReplyReadOnly props.flags)
             , onClick (SetReply props.questionPath (ReplyValue.AnswerReply answer.uuid))
             ]
             []
@@ -333,7 +335,7 @@ viewValue locale timeZone actions node flags answeredAt replyString commentCount
             ReplyString.toReply replyString
 
         readOnly =
-            Flags.isReadOnly flags
+            Flags.isReplyReadOnly flags
 
         valueType =
             Question.getValueType node.question
@@ -455,7 +457,7 @@ viewValue locale timeZone actions node flags answeredAt replyString commentCount
         { locale = locale, actions = actions, node = node, flags = flags, commentCount = commentCount, answered = answered }
         [ div [ class "c-questionnaire-value" ] (inputView ++ List.map validationWarning validations)
         , viewClearReply { locale = locale, answered = answered, questionPath = node.questionPath, flags = flags }
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         ]
 
 
@@ -487,7 +489,7 @@ viewMultiChoice locale actions node flags answeredAt replyString commentCount =
         { locale = locale, actions = actions, node = node, flags = flags, commentCount = commentCount, answered = answered }
         [ div [ class "ui-choices" ] (List.indexedMap (viewChoice { questionPath = node.questionPath, selected = selected, flags = flags }) choices)
         , viewClearReply { locale = locale, answered = answered, questionPath = node.questionPath, flags = flags }
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         ]
 
 
@@ -514,7 +516,7 @@ viewChoice props order choice =
             , id (fieldName ++ "_" ++ choice.uuid)
             , name fieldName
             , checked isSelected
-            , disabled (Flags.isReadOnly props.flags)
+            , disabled (Flags.isReplyReadOnly props.flags)
             , onClick (SetReply props.questionPath (ReplyValue.MultiChoiceReply toggled))
             ]
             []
@@ -613,7 +615,7 @@ viewItemSelect locale actions node flags extraString answeredAt replyString comm
             [ span [ class "ui-select" ]
                 [ select
                     ([ class "ui-input", id fieldId, name fieldId, attribute "aria-labelledby" (Nest.titleId node.questionPath) ]
-                        ++ (if Flags.isReadOnly flags then
+                        ++ (if Flags.isReplyReadOnly flags then
                                 [ disabled True ]
 
                             else
@@ -636,7 +638,7 @@ viewItemSelect locale actions node flags extraString answeredAt replyString comm
                 text ""
             ]
         , viewClearReply { locale = locale, answered = answered, questionPath = node.questionPath, flags = flags }
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         ]
 
 
@@ -651,7 +653,7 @@ viewFile locale actions node flags answeredAt replyString fileString commentCoun
             ReplyString.toReply replyString
 
         readOnly =
-            Flags.isReadOnly flags
+            Flags.isReplyReadOnly flags
 
         ( content, clearReplyVisible ) =
             case Maybe.andThen (ReplyValue.getFileUuid << .value) mbReply of
@@ -702,7 +704,7 @@ viewFile locale actions node flags answeredAt replyString fileString commentCoun
 
           else
             text ""
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         ]
 
 
@@ -747,7 +749,7 @@ viewIntegrationApi locale actions node flags mbTypeHints answeredAt replyString 
             Maybe.map .value mbReply
 
         readOnly =
-            Flags.isReadOnly flags
+            Flags.isReplyReadOnly flags
 
         hintsVisible =
             not readOnly && Maybe.unwrap False ((==) node.questionPath << .path) mbTypeHints
@@ -796,9 +798,18 @@ viewIntegrationApi locale actions node flags mbTypeHints answeredAt replyString 
                     -- when the reply cannot be custom.
                     showHints =
                         ShowTypeHints node.questionPath requestAllowEmptySearch questionUuid
+
+                    -- A custom answer held while it is typed is given when the
+                    -- input is left or Enter is pressed.
+                    commit =
+                        if allowCustomReply && node.holdsCustomReply then
+                            Just (CommitCustomReply node.questionPath)
+
+                        else
+                            Nothing
                 in
                 [ onInput (TypeHintInput node.questionPath allowCustomReply requestAllowEmptySearch questionUuid << IntegrationReply << IntegrationReplyType.PlainType)
-                , onBlur HideTypeHints
+                , onBlur (Maybe.withDefault HideTypeHints commit)
                 , on "focus" (D.map showHints targetValue)
                 , onTypeHintKeyboard
                     { path = node.questionPath
@@ -806,6 +817,7 @@ viewIntegrationApi locale actions node flags mbTypeHints answeredAt replyString 
                     , count = List.length hints
                     , highlighted = highlighted
                     , show = D.map showHints targetValue
+                    , commit = commit
                     }
                 ]
 
@@ -873,7 +885,7 @@ viewIntegrationApi locale actions node flags mbTypeHints answeredAt replyString 
                 text ""
             ]
         , viewClearReply { locale = locale, answered = answered, questionPath = node.questionPath, flags = flags }
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         ]
 
 
@@ -882,7 +894,7 @@ move a cursor through the hints while focus stays in the input, Enter chooses th
 one it is on, Escape closes them. Home and End are left to the text, which can be
 a custom answer. Closed, Down opens them.
 -}
-onTypeHintKeyboard : { path : String, visible : Bool, count : Int, highlighted : Maybe ( Int, TypeHint ), show : Decoder Msg } -> Html.Attribute Msg
+onTypeHintKeyboard : { path : String, visible : Bool, count : Int, highlighted : Maybe ( Int, TypeHint ), show : Decoder Msg, commit : Maybe Msg } -> Html.Attribute Msg
 onTypeHintKeyboard config =
     let
         moveTo index =
@@ -915,6 +927,14 @@ onTypeHintKeyboard config =
 
                         ( "Enter", True, Just ( _, hint ) ) ->
                             D.succeed ( ChooseTypeHint config.path (typeHintReply hint), True )
+
+                        ( "Enter", _, Nothing ) ->
+                            case config.commit of
+                                Just commit ->
+                                    D.succeed ( commit, True )
+
+                                Nothing ->
+                                    D.fail "nothing to commit"
 
                         _ ->
                             D.fail "not a hint key"
@@ -1034,7 +1054,7 @@ viewIntegrationPlugin locale actions node flags answeredAt replyString project c
                     -- element is always one to answer with. Where nothing may be
                     -- answered it is not drawn: the reply is shown as text, and
                     -- there is nothing to choose without one.
-                    if Flags.isReadOnly flags then
+                    if Flags.isReplyReadOnly flags then
                         if answered then
                             readOnlyText
 
@@ -1062,7 +1082,7 @@ viewIntegrationPlugin locale actions node flags answeredAt replyString project c
         { locale = locale, actions = actions, node = node, flags = flags, commentCount = commentCount, answered = answered }
         [ div [ class "c-questionnaire-value" ] [ content ]
         , viewClearReply { locale = locale, answered = answered, questionPath = node.questionPath, flags = flags }
-        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags }
+        , viewAnsweredBy { locale = locale, mbReply = mbReply, answeredAt = answeredAt, flags = flags, prefill = node.prefill, sourceUrl = node.prefillSourceUrl }
         ]
 
 
@@ -1188,6 +1208,7 @@ wrapper props content =
                 ]
             , tags
             , questionText
+            , viewPrefillLock props.locale props.node.prefill props.node.prefillSourceUrl
             , viewExtra props.locale props.flags props.node.questionExtraData
             , div
                 [ class "c-questionnaire-question__inputs"
@@ -1400,7 +1421,7 @@ viewExpert expert =
 
 viewClearReply : { locale : Gettext.Locale, answered : Bool, questionPath : String, flags : Flags } -> Html Msg
 viewClearReply props =
-    if Flags.isReadOnly props.flags || not props.answered then
+    if Flags.isReplyReadOnly props.flags || not props.answered then
         text ""
 
     else
@@ -1414,23 +1435,126 @@ viewClearReply props =
             ]
 
 
-viewAnsweredBy : { locale : Gettext.Locale, mbReply : Maybe Reply, answeredAt : String, flags : Flags } -> Html msg
+viewAnsweredBy : { locale : Gettext.Locale, mbReply : Maybe Reply, answeredAt : String, flags : Flags, prefill : Maybe Prefill.Info, sourceUrl : Maybe String } -> Html msg
 viewAnsweredBy props =
-    case ( props.mbReply, ReplyString.answeredAtFromString props.answeredAt, Flags.showAnsweredBy props.flags ) of
-        ( Just reply, Just time, True ) ->
-            let
-                userName =
-                    Maybe.unwrap (gettext "anonymous user" props.locale) User.fullName reply.createdBy
-            in
-            div [ class "c-questionnaire-answered-by", TestId.attribute "questionnaire_answered-by" ]
-                (String.formatHtml (gettext "Answered %s by %s." props.locale)
-                    [ Html.node "time" [ attribute "title" time.readable ] [ text time.distance ]
-                    , text userName
-                    ]
-                )
+    let
+        prefilled =
+            Maybe.andThen (.provenance >> Maybe.andThen Provenance.prefillData) props.mbReply
 
-        _ ->
+        -- A locked question holding an answer nobody prefilled — given before
+        -- it was locked — says so: it goes the next time its source changes.
+        notFromIntegration =
+            case ( props.prefill, props.mbReply, prefilled ) of
+                ( Just prefill, Just reply, Nothing ) ->
+                    if prefill.locked && not (ReplyValue.isEmpty reply.value) then
+                        Just
+                            (div [ class "c-questionnaire-prefill-note", TestId.attribute "questionnaire_not-from-integration" ]
+                                [ text (gettext "Not from integration." props.locale) ]
+                            )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        answeredBy =
+            case ( props.mbReply, ReplyString.answeredAtFromString props.answeredAt, Flags.showAnsweredBy props.flags ) of
+                ( Just reply, Just time, True ) ->
+                    let
+                        userName =
+                            Maybe.unwrap (gettext "anonymous user" props.locale) User.fullName reply.createdBy
+
+                        timeElement =
+                            Html.node "time" [ attribute "title" time.readable ] [ text time.distance ]
+                    in
+                    case prefilled of
+                        Just _ ->
+                            let
+                                ( integrationName, sourceTitle ) =
+                                    case props.prefill of
+                                        Just prefill ->
+                                            ( prefill.integrationName, prefill.sourceTitle )
+
+                                        Nothing ->
+                                            ( gettext "integration" props.locale, gettext "a deleted question" props.locale )
+                            in
+                            div [ class "c-questionnaire-answered-by", TestId.attribute "questionnaire_answered-by" ]
+                                (span [ class "c-questionnaire-answered-by__icon", attribute "aria-hidden" "true" ] [ Icon.toHtml prefillIcon ]
+                                    :: String.formatHtml (gettext "Prefilled from %s (%s) %s by %s." props.locale)
+                                        [ text integrationName
+                                        , sourceLink sourceTitle props.sourceUrl
+                                        , timeElement
+                                        , text userName
+                                        ]
+                                )
+
+                        Nothing ->
+                            div [ class "c-questionnaire-answered-by", TestId.attribute "questionnaire_answered-by" ]
+                                (String.formatHtml (gettext "Answered %s by %s." props.locale)
+                                    [ timeElement
+                                    , text userName
+                                    ]
+                                )
+
+                _ ->
+                    text ""
+    in
+    case notFromIntegration of
+        Just note ->
+            div [] [ note, answeredBy ]
+
+        Nothing ->
+            answeredBy
+
+
+{-| The mark of an answer prefilled from an integration; not the link an answer
+picked from one has.
+-}
+prefillIcon : Icon.Icon
+prefillIcon =
+    Icon.solid "fa-wand-magic-sparkles"
+
+
+{-| A question filled only from its integration question says so, with a lock,
+and links to the question it is picked in, which can be anywhere.
+-}
+viewPrefillLock : Gettext.Locale -> Maybe Prefill.Info -> Maybe String -> Html msg
+viewPrefillLock locale mbPrefill mbSourceUrl =
+    case mbPrefill of
+        Just prefill ->
+            if prefill.locked then
+                div [ class "c-questionnaire-prefill-lock", TestId.attribute "questionnaire_prefill-lock" ]
+                    [ span [ attribute "aria-hidden" "true" ] [ Icon.toHtml (Icon.solid "fa-lock") ]
+
+                    -- One run of text, so the link sits in the sentence as a word does.
+                    , span []
+                        (String.formatHtml (gettext "Filled from %s (%s)" locale)
+                            [ text prefill.integrationName
+                            , sourceLink prefill.sourceTitle mbSourceUrl
+                            ]
+                        )
+                    ]
+
+            else
+                text ""
+
+        Nothing ->
             text ""
+
+
+{-| The question an answer is prefilled from: a link to it in the project, which
+the page follows as any link to a question — to its chapter, expanded, scrolled
+to and focused. Just its title where there is no link to give.
+-}
+sourceLink : String -> Maybe String -> Html msg
+sourceLink title mbUrl =
+    case mbUrl of
+        Just url ->
+            a [ class "ui-link", href url, TestId.attribute "questionnaire_prefill-source-link" ] [ text title ]
+
+        Nothing ->
+            text title
 
 
 {-| An action in a sentence — "Go to item", a related question — that stays on

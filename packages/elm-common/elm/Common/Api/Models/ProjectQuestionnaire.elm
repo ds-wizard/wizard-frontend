@@ -59,6 +59,7 @@ import Common.Api.Models.Project.ProjectVisibility as ProjectVisibility exposing
 import Common.Api.Models.ProjectCommon exposing (ProjectCommon)
 import Common.Api.Models.ProjectContent exposing (ProjectContent)
 import Common.Api.Models.ProjectDetail.ProjectEvent as ProjectEvent exposing (ProjectEvent)
+import Common.Api.Models.ProjectDetail.Provenance exposing (Provenance)
 import Common.Api.Models.ProjectDetail.Reply as Reply exposing (Reply)
 import Common.Api.Models.ProjectDetail.Reply.ReplyValue as ReplyValue exposing (ReplyValue(..))
 import Common.Api.Models.ProjectFileSimple as ProjectFileSimple exposing (ProjectFileSimple)
@@ -314,10 +315,10 @@ clearReplyValue path questionnaire =
 
 
 {-| Removes the item from the list at the path, with every reply and label nested in it.
-Does nothing when the item is no longer there.
+The list reply takes the event's provenance, as the server does. Does nothing when the item is no longer there.
 -}
-deleteItem : String -> String -> ProjectQuestionnaire -> ProjectQuestionnaire
-deleteItem path itemUuid questionnaire =
+deleteItem : String -> String -> Maybe Provenance -> ProjectQuestionnaire -> ProjectQuestionnaire
+deleteItem path itemUuid provenance questionnaire =
     let
         itemPrefix =
             path ++ "." ++ itemUuid ++ "."
@@ -328,7 +329,7 @@ deleteItem path itemUuid questionnaire =
         removeFromList reply =
             case reply.value of
                 ItemListReply itemUuids ->
-                    { reply | value = ItemListReply (List.filter ((/=) itemUuid) itemUuids) }
+                    { reply | value = ItemListReply (List.filter ((/=) itemUuid) itemUuids), provenance = provenance }
 
                 _ ->
                     reply
@@ -1339,6 +1340,7 @@ descendReplyChain currentTime savedReplies seed steps prefix generated =
                             { value = ReplyValue.AnswerReply answerUuid
                             , createdAt = currentTime
                             , createdBy = Nothing
+                            , provenance = Nothing
                             }
                             generated
             in
@@ -1369,6 +1371,7 @@ descendReplyChain currentTime savedReplies seed steps prefix generated =
                                 { value = ReplyValue.ItemListReply [ itemUuid ]
                                 , createdAt = currentTime
                                 , createdBy = Nothing
+                                , provenance = Nothing
                                 }
                                 generated
                     in

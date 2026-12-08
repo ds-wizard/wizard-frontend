@@ -4,12 +4,14 @@ module Common.Api.Models.ProjectDetail.ProjectEvent.SetPhaseData exposing
     , encode
     )
 
+import Common.Api.Models.ProjectDetail.Provenance as Provenance exposing (Provenance)
 import Common.Api.Models.UserSuggestion as UserSuggestion exposing (UserSuggestion)
 import Json.Decode as D exposing (Decoder)
 import Json.Decode.Extra as D
 import Json.Decode.Pipeline as D
 import Json.Encode as E
 import Json.Encode.Extra as E
+import Maybe.Extra as Maybe
 import Time
 import Uuid exposing (Uuid)
 
@@ -19,16 +21,19 @@ type alias SetPhaseData =
     , phaseUuid : Maybe Uuid
     , createdAt : Time.Posix
     , createdBy : Maybe UserSuggestion
+    , provenance : Maybe Provenance
     }
 
 
 encode : SetPhaseData -> E.Value
 encode data =
     E.object
-        [ ( "type", E.string "SetPhaseEvent" )
-        , ( "uuid", Uuid.encode data.uuid )
-        , ( "phaseUuid", E.maybe Uuid.encode data.phaseUuid )
-        ]
+        ([ ( "type", E.string "SetPhaseEvent" )
+         , ( "uuid", Uuid.encode data.uuid )
+         , ( "phaseUuid", E.maybe Uuid.encode data.phaseUuid )
+         ]
+            ++ encodeProvenance data.provenance
+        )
 
 
 decoder : Decoder SetPhaseData
@@ -38,3 +43,9 @@ decoder =
         |> D.required "phaseUuid" (D.maybe Uuid.decoder)
         |> D.required "createdAt" D.datetime
         |> D.required "createdBy" (D.maybe UserSuggestion.decoder)
+        |> D.optional "provenance" (D.maybe Provenance.decoder) Nothing
+
+
+encodeProvenance : Maybe Provenance -> List ( String, E.Value )
+encodeProvenance =
+    Maybe.unwrap [] (\provenance -> [ ( "provenance", Provenance.encode provenance ) ])
