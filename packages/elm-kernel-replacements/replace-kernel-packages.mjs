@@ -16,11 +16,16 @@ const PATCH_DIR = path.join(HERE, "elm-stuff");
 const ELM_HOME =
     process.env.ELM_HOME || path.join(ROOT, "elm-home", "elm-stuff");
 
-const ELM_HOME_PACKAGES = path.join(ELM_HOME, "0.19.1", "packages");
+// The compiler keeps its caches in folders named after its version, which
+// elm.json's "elm-version" must match exactly: patching another version's
+// folder would leave the stock packages in use without any error.
+const ELM_VERSION = readElmVersion(path.join(ROOT, "elm.json"));
+
+const ELM_HOME_PACKAGES = path.join(ELM_HOME, ELM_VERSION, "packages");
 
 // The parts of elm-stuff/ that the Elm compiler actually cares about.
 // Excludes elm-test and elm-review stuff.
-const ELM_STUFF = path.join(ROOT, "elm-stuff", "0.19.1");
+const ELM_STUFF = path.join(ROOT, "elm-stuff", ELM_VERSION);
 
 /**
  * @returns {void}
@@ -100,6 +105,7 @@ export function replaceKernelPackages() {
         alreadyUpToDate &&
         fs.existsSync(oDat) &&
         // This is specific to lydell/virtual-dom: Change as needed if you patch other things.
+        // tools/build/build.sh checks the minified bundle for "elmTree" instead.
         !fs.readFileSync(oDat, "utf-8").includes("_VirtualDom_createTNode")
     ) {
         alreadyUpToDate = false;
@@ -110,6 +116,23 @@ export function replaceKernelPackages() {
         // Force Elm to recompile everything:
         fs.rmSync(ELM_STUFF, { recursive: true, force: true });
     }
+}
+
+/**
+ * @param elmJsonPath {string}
+ * @returns {string}
+ */
+function readElmVersion(elmJsonPath) {
+    const elmJson = JSON.parse(fs.readFileSync(elmJsonPath, "utf-8"));
+    const version = elmJson === null ? undefined : elmJson["elm-version"];
+    if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+        throw new Error(
+            `Replace Kernel packages: elm.json "elm-version" is not a version: ${String(
+                version
+            )}`
+        );
+    }
+    return version;
 }
 
 /**

@@ -33,11 +33,11 @@
     "test:ui-editable-title": "node packages/elm-ui/tests/editable-title.test.js"
   },
   "devDependencies": {
-    "@lydell/elm": "^0.19.1-14",
     "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^7.1.5",
     "css-minimizer-webpack-plugin": "^8.0.0",
-    "elm-test": "^0.19.1-revision18",
+    "elm": "0.19.3-0",
+    "elm-test": "0.19.3-0",
     "glob": "^14.0.6",
     "html-webpack-plugin": "^5.6.8",
     "lodash": "^4.18.1",
