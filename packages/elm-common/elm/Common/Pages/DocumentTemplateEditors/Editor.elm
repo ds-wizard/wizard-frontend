@@ -71,6 +71,7 @@ import Common.Data.PaginationQueryFilters as PaginationQueryFilters
 import Common.Data.UpdateConfig as UpdateConfig exposing (UpdateConfig)
 import Common.Pages.DocumentTemplateEditors.Editor.Files as Files
 import Common.Pages.DocumentTemplateEditors.Editor.Groups as Groups exposing (Groups)
+import Common.Pages.DocumentTemplateEditors.Editor.PreviewRequests as PreviewRequests exposing (PreviewRequests)
 import Common.Pages.DocumentTemplateEditors.Editor.Routes exposing (DTEditorRoute(..), DTSettingsSection(..))
 import Common.Pages.DocumentTemplateEditors.Editor.Settings as Settings
 import Common.Ports.Dom as Dom
@@ -220,6 +221,12 @@ type alias Model =
     , preview : ActionResult UrlResponse
     , previewUnsupported : Maybe String
 
+    -- The order of the preview's requests and of the saves of what it is
+    -- made from: only the answer to the latest request is shown, and none is
+    -- sent while a save is on its way, so a late response cannot show the
+    -- document of a project no longer chosen.
+    , previewRequests : PreviewRequests
+
     -- The template engine's own words when the preview failed, set together
     -- with the preview's error.
     , previewLog : Maybe String
@@ -269,6 +276,7 @@ initialModel appState uuid =
     , upload = FileUpload.init
     , preview = Unset
     , previewUnsupported = Nothing
+    , previewRequests = PreviewRequests.init
     , previewLog = Nothing
     }
 
@@ -311,9 +319,7 @@ withPreview appState model =
     case ( model.route, model.draft ) of
         ( Preview, Success draft ) ->
             if DocumentTemplateDraftDetail.isPreviewSet draft && ActionResult.isUnset model.preview then
-                ( { model | preview = Loading }
-                , DocumentTemplateDraftsApi.getPreview appState model.uuid GotPreview
-                )
+                requestPreview appState model
 
             else
                 ( model, Cmd.none )
@@ -417,8 +423,9 @@ type Msg
     | SavedRename Int (Result ApiError DocumentTemplateDraftDetail)
     | AddFormat
     | LoadPreview
-    | SavedPreviewSettings (Result ApiError DocumentTemplateDraftPreviewSettings)
-    | GotPreview (Result ApiError ( Http.Metadata, Maybe UrlResponse ))
+    | PollPreview Int
+    | SavedPreviewSettings Int (Result ApiError DocumentTemplateDraftPreviewSettings)
+    | GotPreview Int (Result ApiError ( Http.Metadata, Maybe UrlResponse ))
     | SetPreviewFormat String
     | SetPreviewMode PreviewMode
     | ProjectTypeHintMsg (TypeHint.Msg ProjectSuggestion)
@@ -737,56 +744,92 @@ update cfg appState msg model =
                 )
 
         LoadPreview ->
-            plain ( { model | preview = Loading, previewUnsupported = Nothing }, DocumentTemplateDraftsApi.getPreview appState model.uuid GotPreview )
+            plain (requestPreview appState model)
 
-        SavedPreviewSettings result ->
-            -- Asked for only once the settings say what to render and in
-            -- which format: half of them is nothing the server can make.
+        PollPreview request ->
+            -- A poll for a preview asked for again since, or whose settings
+            -- have changed since, is not for the one on its way.
+            if PreviewRequests.isCurrent request model.previewRequests then
+                plain (requestPreview appState model)
+
+            else
+                quiet model
+
+        SavedPreviewSettings save result ->
+            -- Only the latest save asks for the preview, and nothing else
+            -- does while it is on its way: an earlier save is of settings
+            -- that have changed since. Asked for only once the settings say
+            -- what to render and in which format: half of them is nothing the
+            -- server can make.
+            let
+                ( previewRequests, latest ) =
+                    PreviewRequests.saveDone save model.previewRequests
+
+                saved =
+                    { model | previewRequests = previewRequests }
+            in
             case result of
                 Ok settings ->
-                    if DocumentTemplateDraftPreviewSettings.isPreviewSet settings then
-                        update cfg appState LoadPreview model
+                    if not latest then
+                        quiet saved
+
+                    else if DocumentTemplateDraftPreviewSettings.isPreviewSet settings then
+                        plain (requestPreview appState saved)
 
                     else
-                        quiet model
+                        quiet { saved | preview = Unset }
 
                 Err _ ->
-                    withSeed ( model, RequestHelpers.getResultCmd cfg.logoutMsg result )
+                    withSeed
+                        ( if latest then
+                            { saved | preview = Unset }
 
-        GotPreview result ->
-            case result of
-                Ok ( metadata, mbUrlResponse ) ->
-                    case mbUrlResponse of
-                        Just urlResponse ->
-                            quiet { model | preview = Success urlResponse }
-
-                        Nothing ->
-                            if metadata.statusCode == 202 then
-                                -- Still being rendered. The server says so with
-                                -- a 202 and no body, so the page asks again in a
-                                -- moment rather than reading the silence as a
-                                -- format it cannot show.
-                                plain ( { model | preview = Loading }, Task.perform (always LoadPreview) (Process.sleep 1000) )
-
-                            else
-                                -- The server answered with the document itself
-                                -- rather than a URL: the browser cannot show
-                                -- this format, so what is offered is a download.
-                                quiet
-                                    { model
-                                        | preview = Unset
-                                        , previewUnsupported = Just (Maybe.withDefault "" (Dict.get "content-type" metadata.headers))
-                                    }
-
-                Err error ->
-                    let
-                        previewError =
-                            DocumentPreviewError.fromApiError appState (gettext "Unable to get the preview." appState.locale) error
-                    in
-                    withSeed <|
-                        ( { model | preview = Error previewError.message, previewLog = previewError.log }
+                          else
+                            saved
                         , RequestHelpers.getResultCmd cfg.logoutMsg result
                         )
+
+        GotPreview request result ->
+            if not (PreviewRequests.isCurrent request model.previewRequests) then
+                -- An answer to a request made before the latest one, or before
+                -- the settings changed: it is the document of something no
+                -- longer chosen. An expired session still logs out.
+                withSeed ( model, RequestHelpers.getResultCmd cfg.logoutMsg result )
+
+            else
+                case result of
+                    Ok ( metadata, mbUrlResponse ) ->
+                        case mbUrlResponse of
+                            Just urlResponse ->
+                                quiet { model | preview = Success urlResponse }
+
+                            Nothing ->
+                                if metadata.statusCode == 202 then
+                                    -- Still being rendered. The server says so with
+                                    -- a 202 and no body, so the page asks again in a
+                                    -- moment rather than reading the silence as a
+                                    -- format it cannot show.
+                                    plain ( { model | preview = Loading }, Task.perform (always (PollPreview request)) (Process.sleep 1000) )
+
+                                else
+                                    -- The server answered with the document itself
+                                    -- rather than a URL: the browser cannot show
+                                    -- this format, so what is offered is a download.
+                                    quiet
+                                        { model
+                                            | preview = Unset
+                                            , previewUnsupported = Just (Maybe.withDefault "" (Dict.get "content-type" metadata.headers))
+                                        }
+
+                    Err error ->
+                        let
+                            previewError =
+                                DocumentPreviewError.fromApiError appState (gettext "Unable to get the preview." appState.locale) error
+                        in
+                        withSeed <|
+                            ( { model | preview = Error previewError.message, previewLog = previewError.log }
+                            , RequestHelpers.getResultCmd cfg.logoutMsg result
+                            )
 
         SetPreviewFormat value ->
             plain
@@ -2256,6 +2299,28 @@ withPreviewSource result model =
             model
 
 
+{-| The preview asked for again. What is still on its way for an earlier
+request is dropped when it comes. While a save of the settings is on its way
+nothing is sent: the save asks once the server has the settings, and until
+then the preview is shown as loading.
+-}
+requestPreview : AppState -> Model -> ( Model, Cmd Msg )
+requestPreview appState model =
+    let
+        ( previewRequests, mbRequest ) =
+            PreviewRequests.startRequest model.previewRequests
+
+        loading =
+            { model | preview = Loading, previewUnsupported = Nothing, previewRequests = previewRequests }
+    in
+    case mbRequest of
+        Just request ->
+            ( loading, DocumentTemplateDraftsApi.getPreview appState model.uuid (GotPreview request) )
+
+        Nothing ->
+            ( loading, Cmd.none )
+
+
 {-| Changing what the preview is made of: the draft is updated here, sent, and
 the preview asked for again once the server has the settings and they are
 complete — it is a document made of the settings, so a settings change makes
@@ -2272,13 +2337,17 @@ savePreviewSettings appState model change =
             let
                 settings =
                     change (DocumentTemplateDraftDetail.getPreviewSettings draft)
+
+                ( previewRequests, save ) =
+                    PreviewRequests.startSave model.previewRequests
             in
             ( { model
                 | draft = Success (DocumentTemplateDraftDetail.updatePreviewSettings settings draft)
                 , preview = Unset
                 , previewUnsupported = Nothing
+                , previewRequests = previewRequests
               }
-            , DocumentTemplateDraftsApi.putPreviewSettings appState model.uuid settings SavedPreviewSettings
+            , DocumentTemplateDraftsApi.putPreviewSettings appState model.uuid settings (SavedPreviewSettings save)
             )
 
         _ ->
