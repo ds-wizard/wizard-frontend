@@ -1,3 +1,5 @@
+@use '../primitives/typography' as *;
+
 // A workspace (`Ui.Page.Workspace`): a toolbar over a navigation, the work and a
 // panel, each scrolling on its own inside a region that never scrolls as a whole.
 //

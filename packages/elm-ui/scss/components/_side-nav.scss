@@ -1,3 +1,5 @@
+@use '../primitives/typography' as *;
+
 // The width is set inline, in pixels, by Ui.SideNav — it is a number the user
 // dragged. The fallback here is what an app gets before anyone has dragged
 // anything, and the rail is what collapsing goes to.

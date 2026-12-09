@@ -1,3 +1,5 @@
+@use '../../../elm-ui/scss/components/link' as *;
+
 // A link in a sentence of markdown (`Common.Components.Markdown.inline`): a
 // text link wherever the sentence is put, with the hover of any other.
 .c-markdown-link {
