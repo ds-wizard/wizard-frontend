@@ -518,11 +518,14 @@ enterTab appState model =
                         , withGenerated
                         )
 
+                -- The previewed questionnaire has no package of its own, so its
+                -- resource pages open in this editor, as it has them now.
                 ( preview, previewCmd ) =
                     Questionnaire.init appState
                         { generated | knowledgeModel = KnowledgeModel.filterWithTags model.previewTags knowledgeModel }
                         mbPath
                         Nothing
+                        |> Tuple.mapFirst (Questionnaire.setResourcePageUrl (Routes.toUrl appState << Routes.kmEditorResourcePage editorContext.kmEditor.uuid))
 
                 -- No question to open on — a chapter, a metric, the knowledge
                 -- model itself. The chapter it belongs to is still better than

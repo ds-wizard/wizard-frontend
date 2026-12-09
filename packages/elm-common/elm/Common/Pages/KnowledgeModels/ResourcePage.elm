@@ -5,6 +5,7 @@ module Common.Pages.KnowledgeModels.ResourcePage exposing
     , initialModel
     , update
     , view
+    , viewResourcePage
     )
 
 {-| One resource page of a knowledge model, as a page of its own.
@@ -73,14 +74,17 @@ update cfg appState msg model =
 
 view : AppState -> Model -> Html Msg
 view appState model =
-    Page.actionResult appState (viewResourcePage appState model) model.knowledgeModel
+    Page.actionResult appState (viewResourcePage appState model.resourcePageUuid) model.knowledgeModel
 
 
-viewResourcePage : AppState -> Model -> KnowledgeModel -> Html Msg
-viewResourcePage appState model km =
+{-| A resource page of a knowledge model, wherever the knowledge model came
+from: a published package, or an editor as it is now.
+-}
+viewResourcePage : AppState -> String -> KnowledgeModel -> Html msg
+viewResourcePage appState resourcePageUuid km =
     case
-        ( KnowledgeModel.getResourcePage model.resourcePageUuid km
-        , KnowledgeModel.getResourceCollectionByResourcePageUuid model.resourcePageUuid km
+        ( KnowledgeModel.getResourcePage resourcePageUuid km
+        , KnowledgeModel.getResourceCollectionByResourcePageUuid resourcePageUuid km
         )
     of
         ( Just resourcePage, Just resourceCollection ) ->

@@ -12,7 +12,8 @@ module Common.Pages.KMEditor exposing
 
 {-| Knowledge Model Editors: the feature router.
 
-The index, create, publish, the editor and its five tabs, and the migration.
+The index, create, publish, the editor and its five tabs, the migration, and the
+editor's resource pages its preview links to.
 
 -}
 
@@ -24,6 +25,7 @@ import Common.Pages.KMEditor.Editor as Editor
 import Common.Pages.KMEditor.Index as Index
 import Common.Pages.KMEditor.Migration as Migration
 import Common.Pages.KMEditor.Publish as Publish
+import Common.Pages.KMEditor.ResourcePage as ResourcePage
 import Common.Pages.KMEditor.Routes exposing (Route(..))
 import Common.Routes as Routes
 import Html exposing (Html)
@@ -37,6 +39,7 @@ type alias Model =
     , publishModel : Publish.Model
     , editorModel : Editor.Model
     , migrationModel : Migration.Model
+    , resourcePageModel : ResourcePage.Model
     }
 
 
@@ -46,6 +49,7 @@ type Msg
     | PublishMsg Publish.Msg
     | EditorMsg Editor.Msg
     | MigrationMsg Migration.Msg
+    | ResourcePageMsg ResourcePage.Msg
 
 
 initialModel : AppState -> Model
@@ -55,6 +59,7 @@ initialModel appState =
     , publishModel = Publish.initialModel
     , editorModel = Editor.initialModel appState Uuid.nil Nothing
     , migrationModel = Migration.initialModel Uuid.nil
+    , resourcePageModel = ResourcePage.initialModel ""
     }
 
 
@@ -128,6 +133,13 @@ init appState previousModel route =
                 in
                 ( { model | migrationModel = migrationModel }, Cmd.map MigrationMsg cmd )
 
+            ResourcePageRoute uuid resourcePageUuid ->
+                let
+                    ( resourcePageModel, cmd ) =
+                        ResourcePage.init appState uuid resourcePageUuid
+                in
+                ( { model | resourcePageModel = resourcePageModel }, Cmd.map ResourcePageMsg cmd )
+
 
 update : UpdateConfig Msg msg -> AppState -> Msg -> Model -> ( Random.Seed, Model, Cmd msg )
 update cfg appState msg model =
@@ -167,6 +179,13 @@ update cfg appState msg model =
             in
             ( appState.seed, { model | migrationModel = migrationModel }, cmd )
 
+        ResourcePageMsg subMsg ->
+            let
+                ( resourcePageModel, cmd ) =
+                    ResourcePage.update (UpdateConfig.map ResourcePageMsg cfg) appState subMsg model.resourcePageModel
+            in
+            ( appState.seed, { model | resourcePageModel = resourcePageModel }, cmd )
+
 
 subscriptions : AppState -> Route -> Model -> Sub Msg
 subscriptions appState route model =
@@ -184,6 +203,9 @@ subscriptions appState route model =
             Sub.map EditorMsg (Editor.subscriptions appState model.editorModel)
 
         MigrationRoute _ ->
+            Sub.none
+
+        ResourcePageRoute _ _ ->
             Sub.none
 
 
@@ -204,6 +226,9 @@ view appState route model =
 
         MigrationRoute _ ->
             Html.map MigrationMsg (Migration.view appState model.migrationModel)
+
+        ResourcePageRoute _ _ ->
+            Html.map ResourcePageMsg (ResourcePage.view appState model.resourcePageModel)
 
 
 {-| The editor is the only thing with something to lose: an event still on its

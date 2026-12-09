@@ -191,6 +191,9 @@ pageName appState route =
                 KMEditorRoutes.PublishRoute _ ->
                     gettext "Publish new version" l
 
+                KMEditorRoutes.ResourcePageRoute _ _ ->
+                    gettext "Resource Page" l
+
         Routes.KnowledgeModelSecretsRoute ->
             gettext "Knowledge Model Secrets" l
 
