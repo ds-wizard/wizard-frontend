@@ -20,6 +20,7 @@ module Common.Components.Questionnaire exposing
     , setKnowledgeModel
     , setPhaseMsg
     , setReplies
+    , setResourcePageUrl
     , subscriptions
     , typingHold
     , update
@@ -402,6 +403,15 @@ navToggle model =
 mainSelector : Model -> String
 mainSelector model =
     "#" ++ Workspace.mainId (workspaceId model)
+
+
+{-| Where the questionnaire's resource pages open, by a page's uuid. A project's
+open in its knowledge model package; a questionnaire with no package of its own
+— a knowledge model editor's preview — says where its pages are.
+-}
+setResourcePageUrl : (String -> String) -> Model -> Model
+setResourcePageUrl toUrl model =
+    rebuild { model | resourcePageUrl = toUrl resourcePagePlaceholder }
 
 
 {-| Build the current chapter's nodes and the navigation's tree again, from the

@@ -122,6 +122,7 @@ sharedRoutes =
     , ( "km editor editor phases", KMEditorRoute (Common.Pages.KMEditor.Routes.EditorRoute uuid1 KMEditorRoute.Phases) )
     , ( "km editor publish", KMEditorRoute (Common.Pages.KMEditor.Routes.PublishRoute uuid1) )
     , ( "km editor migration", KMEditorRoute (Common.Pages.KMEditor.Routes.MigrationRoute uuid1) )
+    , ( "km editor resource page", KMEditorRoute (Common.Pages.KMEditor.Routes.ResourcePageRoute uuid1 "page-uuid") )
 
     -- Knowledge models
     , ( "knowledge models index", KnowledgeModelsRoute (Common.Pages.KnowledgeModels.Routes.IndexRoute pqsPaged) )

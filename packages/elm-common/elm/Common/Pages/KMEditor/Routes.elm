@@ -9,7 +9,7 @@ import Common.Data.Feature as Feature exposing (AppStateLike)
 import Common.Data.PaginationQueryString as PaginationQueryString exposing (PaginationQueryString)
 import Common.Pages.KMEditor.Editor.Routes as KMEditorRoute exposing (KMEditorRoute)
 import Flip exposing (flip)
-import Url.Parser exposing ((</>), (<?>), Parser, map, s)
+import Url.Parser exposing ((</>), (<?>), Parser, map, s, string)
 import Url.Parser.Extensions exposing (uuid)
 import Url.Parser.Query.Extensions as Query
 import Uuid exposing (Uuid)
@@ -21,6 +21,7 @@ type Route
     | IndexRoute PaginationQueryString
     | MigrationRoute Uuid
     | PublishRoute Uuid
+    | ResourcePageRoute Uuid String
 
 
 {-| The editors live under the knowledge models they make.
@@ -51,6 +52,7 @@ parsers wrapRoute =
     , map (PaginationQueryString.wrapRoute (wrapRoute << IndexRoute) (Just "updatedAt,desc")) (PaginationQueryString.parser root)
     , map (wrapRoute << MigrationRoute) (root </> uuid </> s "migration")
     , map (wrapRoute << PublishRoute) (root </> uuid </> s "publish")
+    , map (\editorUuid resourcePageUuid -> wrapRoute <| ResourcePageRoute editorUuid resourcePageUuid) (root </> uuid </> s "resource-pages" </> string)
     ]
 
 
@@ -122,6 +124,9 @@ toUrl route =
         PublishRoute uuid ->
             moduleRoot ++ [ Uuid.toString uuid, "publish" ]
 
+        ResourcePageRoute uuid resourcePageUuid ->
+            moduleRoot ++ [ Uuid.toString uuid, "resource-pages", resourcePageUuid ]
+
 
 isAllowed : Route -> AppStateLike a -> Bool
 isAllowed route appState =
@@ -140,3 +145,6 @@ isAllowed route appState =
 
         PublishRoute _ ->
             Feature.knowledgeModelEditorsPublish appState
+
+        ResourcePageRoute _ _ ->
+            Feature.knowledgeModelEditorsView appState

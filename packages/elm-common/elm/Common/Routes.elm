@@ -59,6 +59,7 @@ module Common.Routes exposing
     , kmEditorIndexWithPagination
     , kmEditorMigration
     , kmEditorPublish
+    , kmEditorResourcePage
     , knowledgeModelSecrets
     , knowledgeModelsCompare
     , knowledgeModelsDetail
@@ -643,6 +644,13 @@ kmEditorMigration =
 kmEditorPublish : Uuid -> Route
 kmEditorPublish =
     KMEditorRoute << Common.Pages.KMEditor.Routes.PublishRoute
+
+
+{-| One resource page as the editor has it now, published or not.
+-}
+kmEditorResourcePage : Uuid -> String -> Route
+kmEditorResourcePage kmEditorUuid resourcePageUuid =
+    KMEditorRoute <| Common.Pages.KMEditor.Routes.ResourcePageRoute kmEditorUuid resourcePageUuid
 
 
 
