@@ -1,3 +1,5 @@
+@use 'link' as *;
+
 // Fields — outlined, never filled. A 1px border at >=3:1 is what identifies a
 // control (WCAG 1.4.11); on a page that has lost every decorative border it
 // reads as precise rather than heavy.

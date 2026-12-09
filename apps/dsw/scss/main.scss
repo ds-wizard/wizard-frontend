@@ -1,29 +1,34 @@
 // app-dsw is built on the design system alone.
 
 // Font Awesome's Sass is made of modules: its font path is configured on its
-// variables module, which has to be loaded first, before the icons are imported.
+// variables module, which has to be loaded first, before the icons.
 @use '~@fortawesome/fontawesome-free/scss/variables' with ($font-path: '~@fortawesome/fontawesome-free/webfonts');
 
-@import '~@fortawesome/fontawesome-free/scss/fontawesome';
-@import '~@fortawesome/fontawesome-free/scss/solid';
-@import '~@fortawesome/fontawesome-free/scss/regular';
+@use '~@fortawesome/fontawesome-free/scss/fontawesome';
+@use '~@fortawesome/fontawesome-free/scss/solid';
+@use '~@fortawesome/fontawesome-free/scss/regular';
 // Brands only for the external login providers' own marks (OpenID, Google, …).
-@import '~@fortawesome/fontawesome-free/scss/brands';
+@use '~@fortawesome/fontawesome-free/scss/brands';
 
 // Third-party stylesheets come before the system's, whose themes replace their
 // colors and leave their layout alone.
-@import '~flatpickr/dist/flatpickr';
-@import '~driver.js/dist/driver.css';
+@use '~flatpickr/dist/flatpickr';
 
-@import '../../../packages/elm-ui/scss/index';
-@import '../../../packages/elm-common/scss/index';
+@use '../../../packages/elm-ui/scss/index' as ui;
+@use '../../../packages/elm-common/scss/index' as common;
 
 // No typeface is set here on purpose: the application ships the
 // system stack, which is what --ui-font-display defaults to.
 
 // The color is the wizard's, not the system's default blue.
-@import 'brand';
+@use 'brand';
 
 // The drawings for Ui.Illustration's eight situations.
-@import 'illustrations';
+@use 'illustrations';
 
+// driver.js's popover ends up first in the output, before the system, whose
+// tour theme (Common) overrides it. driver.js exports only the file with its
+// extension, which Sass cannot load as a module, so this is a plain CSS import,
+// last because @use has to come first: Sass hoists it to the top of its output,
+// and css-loader puts the file there.
+@import '~driver.js/dist/driver.css';
