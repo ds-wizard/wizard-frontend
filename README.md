@@ -6,7 +6,7 @@
 [![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/4975/badge)](https://bestpractices.coreinfrastructure.org/projects/4975)
 
 Web clients for Data Stewardship Wizard, and the design system they are built on. An
-[Elm](https://elm-lang.org) 0.19.1 monorepo built with webpack.
+[Elm](https://elm-lang.org) 0.19.3 monorepo built with webpack.
 
 ## Layout
 

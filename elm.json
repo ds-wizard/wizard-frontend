@@ -8,7 +8,7 @@
         "packages/elm-vendor",
         "test/elm"
     ],
-    "elm-version": "0.19.1",
+    "elm-version": "0.19.3",
     "dependencies": {
         "direct": {
             "BrianHicks/elm-csv": "4.0.1",
