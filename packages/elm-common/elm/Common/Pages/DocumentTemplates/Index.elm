@@ -15,7 +15,7 @@ import ActionResult exposing (ActionResult(..))
 import Browser.Dom as Dom
 import Common.Api.ApiError as ApiError exposing (ApiError)
 import Common.Api.DocumentTemplates as DocumentTemplatesApi
-import Common.Api.Models.DocumentTemplate as DocumentTemplate exposing (DocumentTemplate)
+import Common.Api.Models.DocumentTemplate exposing (DocumentTemplate)
 import Common.Api.Models.DocumentTemplate.DocumentTemplatePhase as DocumentTemplatePhase exposing (DocumentTemplatePhase)
 import Common.Api.Models.DocumentTemplate.DocumentTemplateState as DocumentTemplateState
 import Common.Api.Models.DocumentTemplateDetail exposing (DocumentTemplateDetail)
@@ -24,6 +24,7 @@ import Common.Components.LibraryDeleteModal as DeleteModal
 import Common.Components.Listing as Listing
 import Common.Components.RowBadge as RowBadge
 import Common.Components.Timestamp as Timestamp
+import Common.Components.UpdateAvailableBadge as UpdateAvailableBadge
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState exposing (AppState)
 import Common.Data.Feature as Feature
@@ -317,33 +318,8 @@ listingBadges policy appState documentTemplate =
           else
             Nothing
         , Maybe.map RowBadge.badge (policy.badge documentTemplate.workspaceUuid)
-        , updateAvailableBadge appState documentTemplate
+        , UpdateAvailableBadge.documentTemplate appState (Routes.toUrl appState) documentTemplate
         ]
-
-
-{-| "update available", when the registry has a newer version: a link to its
-import where document templates can be imported, a plain badge otherwise.
--}
-updateAvailableBadge : AppState -> DocumentTemplate -> Maybe (Badge.Badge msg)
-updateAvailableBadge appState documentTemplate =
-    case ( documentTemplate.remoteLatestVersion, DocumentTemplate.isOutdated documentTemplate ) of
-        ( Just remoteLatestVersion, True ) ->
-            let
-                withImport =
-                    if Feature.documentTemplatesImport appState then
-                        Badge.withUrl (Routes.toUrl appState (Routes.documentTemplatesImport (Just (documentTemplate.id ++ ":" ++ Version.toString remoteLatestVersion))))
-
-                    else
-                        identity
-            in
-            Badge.warning (gettext "update available" appState.locale)
-                |> Badge.withDescription (String.format (gettext "There is a newer version (%s) available." appState.locale) [ Version.toString remoteLatestVersion ])
-                |> Badge.withTestId "listing-item_badge_update-available"
-                |> withImport
-                |> Just
-
-        _ ->
-            Nothing
 
 
 listingFragments : AppState -> DocumentTemplate -> List (Html Msg)
