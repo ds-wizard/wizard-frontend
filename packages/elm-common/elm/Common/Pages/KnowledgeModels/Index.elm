@@ -15,12 +15,13 @@ import ActionResult exposing (ActionResult(..))
 import Browser.Dom as Dom
 import Common.Api.ApiError as ApiError exposing (ApiError)
 import Common.Api.KnowledgeModelPackages as KnowledgeModelPackagesApi
-import Common.Api.Models.KnowledgeModelPackage as KnowledgeModelPackage exposing (KnowledgeModelPackage)
+import Common.Api.Models.KnowledgeModelPackage exposing (KnowledgeModelPackage)
 import Common.Api.Models.KnowledgeModelPackage.KnowledgeModelPackagePhase as KnowledgeModelPackagePhase exposing (KnowledgeModelPackagePhase)
 import Common.Components.LibraryDeleteModal as DeleteModal
 import Common.Components.Listing as Listing
 import Common.Components.RowBadge as RowBadge
 import Common.Components.Timestamp as Timestamp
+import Common.Components.UpdateAvailableBadge as UpdateAvailableBadge
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState exposing (AppState)
 import Common.Data.Feature as Feature
@@ -279,7 +280,7 @@ listingItem policy appState kmPackage =
                 , badgeIf (kmPackage.phase == KnowledgeModelPackagePhase.Deprecated) (Badge.withTestId "listing-item_badge_deprecated" (Badge.danger (gettext "deprecated" appState.locale)))
                 , badgeIf kmPackage.public (Badge.withTestId "listing-item_badge_public" (Badge.info (gettext "public" appState.locale)))
                 , Maybe.map RowBadge.badge (policy.badge kmPackage.workspaceUuid)
-                , updateAvailableBadge appState kmPackage
+                , UpdateAvailableBadge.knowledgeModel appState (Routes.toUrl appState) kmPackage
                 ]
     in
     { row
@@ -300,31 +301,6 @@ listingItem policy appState kmPackage =
                 }
                 kmPackage
     }
-
-
-{-| "update available", when the registry has a newer version: a link to its
-import where knowledge models can be imported, a plain badge otherwise.
--}
-updateAvailableBadge : AppState -> KnowledgeModelPackage -> Maybe (Badge.Badge msg)
-updateAvailableBadge appState kmPackage =
-    case ( kmPackage.remoteLatestVersion, KnowledgeModelPackage.isOutdated kmPackage ) of
-        ( Just remoteLatestVersion, True ) ->
-            let
-                withImport =
-                    if Feature.knowledgeModelsImport appState then
-                        Badge.withUrl (Routes.toUrl appState (Routes.knowledgeModelsImport (Just (kmPackage.id ++ ":" ++ Version.toString remoteLatestVersion))))
-
-                    else
-                        identity
-            in
-            Badge.warning (gettext "update available" appState.locale)
-                |> Badge.withDescription (String.format (gettext "There is a newer version (%s) available." appState.locale) [ Version.toString remoteLatestVersion ])
-                |> Badge.withTestId "listing-item_badge_update-available"
-                |> withImport
-                |> Just
-
-        _ ->
-            Nothing
 
 
 badgeIf : Bool -> Badge.Badge msg -> Maybe (Badge.Badge msg)

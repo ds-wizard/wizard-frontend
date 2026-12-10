@@ -19,6 +19,7 @@ import Common.Api.ApiError exposing (ApiError)
 import Common.Api.KnowledgeModelPackages as KnowledgeModelPackagesApi
 import Common.Api.Models.KnowledgeModelPackage exposing (KnowledgeModelPackage)
 import Common.Api.Models.Pagination exposing (Pagination)
+import Common.Components.UpdateAvailableBadge as UpdateAvailableBadge
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState as AppState exposing (AppState)
 import Common.Data.UpdateConfig exposing (UpdateConfig)
@@ -28,6 +29,7 @@ import Common.Utils.KnowledgeModelUtils as KnowledgeModelUtils
 import Common.Utils.RequestHelpers as RequestHelpers
 import Common.Utils.Setters exposing (setKnowledgeModelPackages)
 import Gettext exposing (gettext)
+import Maybe.Extra as Maybe
 import Ui.Badge as Badge
 import Ui.ItemIcon as ItemIcon
 import Ui.Layout as Layout
@@ -96,9 +98,11 @@ viewKnowledgeModelPackage : AppState -> KnowledgeModelPackage -> ListItem.ListIt
 viewKnowledgeModelPackage appState kmPackage =
     ListItem.item
         (Layout.inline
-            [ Link.toHtml (Link.link { label = kmPackage.name, url = Routes.toUrlIn appState kmPackage.workspaceUuid (Routes.knowledgeModelsDetail kmPackage.uuid) })
-            , Badge.toHtml (Badge.withTestId "listing-item_badge_update-available" (Badge.warning (gettext "update available" appState.locale)))
-            ]
+            (Maybe.values
+                [ Just (Link.toHtml (Link.link { label = kmPackage.name, url = Routes.toUrlIn appState kmPackage.workspaceUuid (Routes.knowledgeModelsDetail kmPackage.uuid) }))
+                , Maybe.map Badge.toHtml (UpdateAvailableBadge.knowledgeModel appState (Routes.toUrlIn appState kmPackage.workspaceUuid) kmPackage)
+                ]
+            )
         )
         |> ListItem.withIcon (ItemIcon.toHtml (UserAvatar.item kmPackage.name Nothing))
         |> ListItem.withFragments [ Text.code (KnowledgeModelUtils.getPackageId kmPackage) ]

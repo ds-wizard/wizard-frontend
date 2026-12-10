@@ -19,6 +19,7 @@ import Common.Api.ApiError exposing (ApiError)
 import Common.Api.DocumentTemplates as DocumentTemplatesApi
 import Common.Api.Models.DocumentTemplate exposing (DocumentTemplate)
 import Common.Api.Models.Pagination exposing (Pagination)
+import Common.Components.UpdateAvailableBadge as UpdateAvailableBadge
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState as AppState exposing (AppState)
 import Common.Data.UpdateConfig exposing (UpdateConfig)
@@ -28,6 +29,7 @@ import Common.Utils.DocumentTemplateUtils as DocumentTemplateUtils
 import Common.Utils.RequestHelpers as RequestHelpers
 import Common.Utils.Setters exposing (setDocumentTemplates)
 import Gettext exposing (gettext)
+import Maybe.Extra as Maybe
 import Ui.Badge as Badge
 import Ui.ItemIcon as ItemIcon
 import Ui.Layout as Layout
@@ -96,9 +98,11 @@ viewDocumentTemplate : AppState -> DocumentTemplate -> ListItem.ListItem msg
 viewDocumentTemplate appState template =
     ListItem.item
         (Layout.inline
-            [ Link.toHtml (Link.link { label = template.name, url = Routes.toUrlIn appState template.workspaceUuid (Routes.documentTemplatesDetail template.uuid) })
-            , Badge.toHtml (Badge.withTestId "listing-item_badge_update-available" (Badge.warning (gettext "update available" appState.locale)))
-            ]
+            (Maybe.values
+                [ Just (Link.toHtml (Link.link { label = template.name, url = Routes.toUrlIn appState template.workspaceUuid (Routes.documentTemplatesDetail template.uuid) }))
+                , Maybe.map Badge.toHtml (UpdateAvailableBadge.documentTemplate appState (Routes.toUrlIn appState template.workspaceUuid) template)
+                ]
+            )
         )
         |> ListItem.withIcon (ItemIcon.toHtml (UserAvatar.item template.name Nothing))
         |> ListItem.withFragments [ Text.code (DocumentTemplateUtils.getId template) ]
