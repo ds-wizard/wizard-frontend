@@ -546,11 +546,15 @@ listingItem appState project =
 
 
 {-| The outdated badges go to the project's settings, where the knowledge model
-or the document template is updated, as they did in the wizard.
+or the document template is updated, as they did in the wizard. They are shown
+only to those who may open the settings, the only ones who can act on them.
 -}
 badges : AppState -> Project -> List (Html msg)
 badges appState project =
     let
+        canUpdate =
+            Feature.projectSettings appState project
+
         settingsUrl =
             Routes.toUrl appState (Routes.projectsDetailSettings project.uuid)
     in
@@ -560,7 +564,7 @@ badges appState project =
 
           else
             Nothing
-        , if project.knowledgeModelState == KnowledgeModelProjectState.Outdated then
+        , if canUpdate && project.knowledgeModelState == KnowledgeModelProjectState.Outdated then
             Badge.warning (gettext "Outdated KM" appState.locale)
                 |> Badge.withDescription (gettext "Knowledge model update available" appState.locale)
                 |> Badge.toLink settingsUrl
@@ -568,7 +572,7 @@ badges appState project =
 
           else
             Nothing
-        , if project.documentTemplateState == Just DocumentTemplateProjectState.Outdated then
+        , if canUpdate && project.documentTemplateState == Just DocumentTemplateProjectState.Outdated then
             Badge.warning (gettext "Outdated DT" appState.locale)
                 |> Badge.withDescription (gettext "Document template update available" appState.locale)
                 |> Badge.toLink settingsUrl
