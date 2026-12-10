@@ -614,15 +614,14 @@ viewInfo appState model editable =
 viewMembers : AppState -> Model -> Bool -> UserGroupDetail -> List (Html Msg)
 viewMembers appState model editable userGroup =
     let
-        addButton =
-            Button.primary (gettext "Add member" appState.locale) (SetAddOpen True)
-                |> Button.withIcon (Icon.solid "fa-user-plus")
-                |> Button.withId addMemberButtonId
-                |> Button.withTestId "user-group-members_add-button"
-
         actions =
             if editable then
-                [ guideLink appState, addButton ]
+                [ guideLink appState
+                , Button.primary (gettext "Add member" appState.locale) (SetAddOpen True)
+                    |> Button.withIcon (Icon.solid "fa-user-plus")
+                    |> Button.withId addMemberButtonId
+                    |> Button.withTestId "user-group-members_add-button"
+                ]
 
             else
                 [ guideLink appState ]
@@ -634,12 +633,6 @@ viewMembers appState model editable userGroup =
                     , description = gettext "Nobody is a member of this user group yet." appState.locale
                     }
                     |> EmptyState.withIllustration (Illustration.toHtml Illustration.empty)
-                    |> (if editable then
-                            EmptyState.withAction addButton
-
-                        else
-                            identity
-                       )
                     |> EmptyState.toHtml
 
             else

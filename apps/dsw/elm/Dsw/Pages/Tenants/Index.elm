@@ -100,6 +100,7 @@ view appState model =
         createButton =
             Button.linkPrimary "Create" (Routes.toUrl Routes.tenantsCreate)
                 |> Button.withIcon (Icon.solid "fa-plus")
+                |> Button.withTestId "tenants_create-button"
     in
     Listing.viewWith appState
         { notices = [], overlays = [] }

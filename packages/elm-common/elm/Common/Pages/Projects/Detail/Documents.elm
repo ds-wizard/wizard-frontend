@@ -369,10 +369,10 @@ listingConfig appState project =
     , breadcrumbs = Nothing
     , toolbarActions =
         if canCreate appState project then
-            [ Button.linkPrimary (gettext "New document" appState.locale)
+            [ Button.linkPrimary (gettext "Create" appState.locale)
                 (Routes.toUrl appState (Routes.projectsDetailDocumentsNew project.uuid Nothing))
                 |> Button.withIcon (Icon.solid "fa-plus")
-                |> Button.withTestId "project-documents_new-document-button"
+                |> Button.withTestId "project-documents_create-button"
             ]
 
         else
@@ -387,7 +387,7 @@ listingConfig appState project =
     , emptyTitle = gettext "No documents" appState.locale
     , emptyDescription =
         if canCreate appState project then
-            gettext "Click \"New document\" button to add a new document." appState.locale
+            gettext "Click \"Create\" button to add a new document." appState.locale
 
         else if Session.exists appState.session then
             gettext "There are no documents." appState.locale
