@@ -119,6 +119,8 @@ view appState model =
             [ Section.header (gettext "OpenID" appState.locale)
                 [ Section.guideLink appState GuideLinks.settingsOpenId
                 , Button.linkPrimary (gettext "Create" appState.locale) (Routes.toUrl appState Routes.settingsOpenIdCreate)
+                    |> Button.withIcon (Icon.solid "fa-plus")
+                    |> Button.withTestId "settings-openid_create-button"
                 ]
             , Section.actionResult appState (viewOpenIdClients appState) model.openIdClients
             , viewDeleteModal appState model

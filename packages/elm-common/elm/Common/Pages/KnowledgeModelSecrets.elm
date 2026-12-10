@@ -322,8 +322,9 @@ view policy appState model =
             ]
         }
         |> Content.withActions
-            [ Button.primary (gettext "Create secret" appState.locale) (SetCreateModalOpen True)
-                |> Button.withTestId "km-secrets_create"
+            [ Button.primary (gettext "Create" appState.locale) (SetCreateModalOpen True)
+                |> Button.withIcon (Icon.solid "fa-plus")
+                |> Button.withTestId "km-secrets_create-button"
             ]
         |> Content.list
         |> Content.toHtml

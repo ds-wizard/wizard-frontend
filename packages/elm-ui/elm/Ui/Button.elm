@@ -8,7 +8,6 @@ module Ui.Button exposing
     , ghost
     , iconOnly
     , iconOnlyLink
-    , isPrimary
     , large
     , link
     , linkGhost
@@ -318,14 +317,6 @@ iconOnlyLink icon label url =
 withIcon : Icon -> Button msg -> Button msg
 withIcon icon (Button config) =
     Button { config | icon = Just icon }
-
-
-{-| Whether this is the primary action of where it is shown — for a container
-that repeats it elsewhere, as a list repeats its own in its empty state.
--}
-isPrimary : Button msg -> Bool
-isPrimary (Button config) =
-    config.variant == Primary
 
 
 {-| Busy rather than unavailable: the button keeps its color and its accessible

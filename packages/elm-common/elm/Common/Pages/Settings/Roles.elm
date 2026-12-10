@@ -176,6 +176,8 @@ view appState model =
             [ Section.header (gettext "Roles" appState.locale)
                 [ Section.guideLink appState GuideLinks.settingsRoles
                 , Button.linkPrimary (gettext "Create" appState.locale) (Routes.toUrl appState Routes.settingsRoleCreate)
+                    |> Button.withIcon (Icon.solid "fa-plus")
+                    |> Button.withTestId "settings-roles_create-button"
                 ]
             , ApiErrorAlert.view appState model.savingDefault
             , Section.actionResult appState (viewRoles appState) (ActionResult.combine model.roles model.settings)

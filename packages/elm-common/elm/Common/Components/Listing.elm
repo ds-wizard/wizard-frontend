@@ -755,10 +755,9 @@ subscriptions (Model state) =
 
 {-| `toolbarActions` are the page's own actions ("Create", "Import"), shown in
 the header before the toolbar: the others first as secondary buttons, the main
-one last as the primary, each with its icon. The primary one is also the one
-thing to do about an empty listing, offered in its empty state — only when it is
-empty because nothing exists yet, not when a search or filter emptied it. A list
-without a primary action offers nothing there.
+one last as the primary, each with its icon. They are shown in the header only:
+the empty state of a listing with nothing in it yet does not repeat them, so a
+page has one create button whether it is empty or not.
 -}
 type alias ViewConfig a msg =
     { title : String
@@ -1105,16 +1104,8 @@ viewEmpty appState cfg state =
     else
         EmptyState.emptyState { title = cfg.emptyTitle, description = cfg.emptyDescription }
             |> EmptyState.withIllustration (Illustration.toHtml Illustration.empty)
-            |> withMaybe EmptyState.withAction (primaryAction cfg.toolbarActions)
             |> EmptyState.withTestId "listing-empty"
             |> EmptyState.toHtml
-
-
-{-| The list's main action: the last primary one, the main action coming last.
--}
-primaryAction : List (Button msg) -> Maybe (Button msg)
-primaryAction actions =
-    List.last (List.filter Button.isPrimary actions)
 
 
 viewList : ViewConfig a msg -> Model a -> List a -> Html msg
