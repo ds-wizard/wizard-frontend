@@ -26,8 +26,13 @@ that would stick out of the window), so it never adds a scrollbar.
 `value` and `active` are separate because they are not always the same thing. A
 filter can hold a default that is not a restriction ("All versions"), and a
 multi-select filter decides for itself how many of its values fit in the label
-("Draft +2"). Pass a value whenever the filter is active — the active fill with
-the filter's name in it is the one combination that would lean on color alone.
+("Draft" and a "+2" badge). That count is `more`, the number of chosen values
+the button does not name (0 when it names them all). It is a pill apart from
+the value, filled with the brand color so that it stands out on the active
+filter's tint: a long value is cut short with an ellipsis, and the count has to
+stay readable however long the name before it is. Pass a value whenever the filter is active — the active fill
+with the filter's name in it is the one combination that would lean on color
+alone.
 
 A table's column can carry its own filter in its header (`toHeaderHtml`): a
 funnel beside the column's name, filled once the filter is on.
@@ -45,6 +50,7 @@ toHtml :
     { id : String
     , name : String
     , value : Maybe String
+    , more : Int
     , active : Bool
     , items : List (Menu.Item msg)
     , menu : Menu.Model
@@ -53,13 +59,8 @@ toHtml :
     -> Html msg
 toHtml config =
     let
-        ( shown, accessibleName ) =
-            case config.value of
-                Just value ->
-                    ( value, config.name ++ ": " ++ value )
-
-                Nothing ->
-                    ( config.name, config.name )
+        ( content, accessibleName ) =
+            triggerContent config
     in
     div
         [ classList
@@ -73,10 +74,7 @@ toHtml config =
                 Menu.custom
                     { label = accessibleName
                     , class = "ui-button ui-button--secondary ui-filter-menu__trigger"
-                    , content =
-                        [ span [ class "ui-filter-menu__value" ] [ text shown ]
-                        , Icon.toHtml (Icon.solid "fa-chevron-down")
-                        ]
+                    , content = content
                     }
             , alignment = Menu.Start
             , items = Menu.header config.name :: config.items
@@ -94,6 +92,7 @@ toQuietHtml :
     { id : String
     , name : String
     , value : Maybe String
+    , more : Int
     , active : Bool
     , items : List (Menu.Item msg)
     , menu : Menu.Model
@@ -102,13 +101,8 @@ toQuietHtml :
     -> Html msg
 toQuietHtml config =
     let
-        ( shown, accessibleName ) =
-            case config.value of
-                Just value ->
-                    ( value, config.name ++ ": " ++ value )
-
-                Nothing ->
-                    ( config.name, config.name )
+        ( content, accessibleName ) =
+            triggerContent config
     in
     div
         [ classList
@@ -122,10 +116,7 @@ toQuietHtml config =
                 Menu.custom
                     { label = accessibleName
                     , class = "ui-button ui-button--quiet ui-button--sm ui-filter-menu__trigger"
-                    , content =
-                        [ span [ class "ui-filter-menu__value" ] [ text shown ]
-                        , Icon.toHtml (Icon.solid "fa-chevron-down")
-                        ]
+                    , content = content
                     }
             , alignment = Menu.Start
             , items = Menu.header config.name :: config.items
@@ -133,6 +124,40 @@ toQuietHtml config =
             }
             config.menu
         ]
+
+
+{-| What the button shows and its accessible name: the filter's name, or the
+value with the count of the values it does not name ("Alice Smith +2").
+-}
+triggerContent : { a | name : String, value : Maybe String, more : Int } -> ( List (Html msg), String )
+triggerContent config =
+    let
+        chevron =
+            Icon.toHtml (Icon.solid "fa-chevron-down")
+    in
+    case config.value of
+        Just value ->
+            if config.more > 0 then
+                let
+                    count =
+                        "+" ++ String.fromInt config.more
+                in
+                ( [ span [ class "ui-filter-menu__value" ] [ text value ]
+                  , span [ class "ui-filter-menu__more" ] [ text count ]
+                  , chevron
+                  ]
+                , config.name ++ ": " ++ value ++ " " ++ count
+                )
+
+            else
+                ( [ span [ class "ui-filter-menu__value" ] [ text value ], chevron ]
+                , config.name ++ ": " ++ value
+                )
+
+        Nothing ->
+            ( [ span [ class "ui-filter-menu__value" ] [ text config.name ], chevron ]
+            , config.name
+            )
 
 
 {-| One column's filter, in the column's header (`Ui.DataGrid.withHeaderActions`):

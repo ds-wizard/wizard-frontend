@@ -30,6 +30,24 @@
   text-overflow: ellipsis;
 }
 
+// How many more values are chosen than the button names: a "+2" pill, shaped
+// as a badge. It is only there on an active filter, whose tint a neutral
+// badge's gray all but disappears into, so it takes the brand's solid fill,
+// which stands apart from the tint and from the page alike. Never shrinks: the
+// value before it takes the ellipsis, so the count stays readable however long
+// that value is.
+.ui-filter-menu__more {
+  flex-shrink: 0;
+  padding-block: var(--ui-space-1);
+  padding-inline: var(--ui-space-3);
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-brand);
+  color: var(--ui-text-on-brand);
+  font-size: var(--ui-text-label);
+  font-weight: var(--ui-weight-medium);
+  line-height: 1;
+}
+
 // The trigger only, by class and by child combinator, so nothing inside the open
 // menu — a note, a segmented row — is ever painted as an active filter.
 .ui-filter-menu--active > .ui-menu > .ui-filter-menu__trigger {
