@@ -125,9 +125,11 @@
   // A table scrolls sideways in its own box rather than pushing the page.
   // Markdown gives no wrapper to scroll, so the table becomes the box: its rows
   // still lay out as a table inside an anonymous table box. The padding is for
-  // the focus ring of a link in the first or last cell.
+  // the focus ring of a link in the first or last cell. As on GitHub, a table
+  // is as wide as its content, not as the text around it.
   table {
     display: block;
+    inline-size: max-content;
     max-inline-size: 100%;
     overflow-x: auto;
     padding: var(--ui-focus-clearance);
@@ -136,16 +138,24 @@
     line-height: var(--ui-leading-normal);
   }
 
+  // Drawn as GitHub draws a markdown table, the way most people who write
+  // markdown expect one to look: a line round every cell, a bold header with
+  // no fill of its own, and every other body row on the frame's ground — one
+  // faint step off the surface, as GitHub's is — so a long row can be
+  // followed across.
   th, td {
     padding-block: var(--ui-space-3);
     padding-inline: var(--ui-space-4);
-    border-block-end: 1px solid var(--ui-border-subtle);
+    border: 1px solid var(--ui-border-subtle);
     text-align: start;
     vertical-align: top;
   }
 
   th {
     font-weight: var(--ui-weight-semibold);
-    border-block-end-color: var(--ui-border-strong);
+  }
+
+  tbody tr:nth-child(2n) {
+    background: var(--ui-frame);
   }
 }

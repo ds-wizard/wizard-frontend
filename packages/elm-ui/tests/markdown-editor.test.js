@@ -132,6 +132,98 @@ assert.strictEqual(nextIndex(0, 0, 'ArrowRight'), 0, 'an empty toolbar has nowhe
     for (const source of ['# One\n\nText.', '## Two', '#### Four\n\nText.']) {
         assert.strictEqual(markdown.serialize(markdown.parse(source)), source, `${JSON.stringify(source)} keeps its heading`)
     }
+
+    // Tables have no button, but the markdown may hold them. Without the
+    // extension the formatted view showed nothing of one, and the first edit
+    // there wrote the markdown back without it. The cells are padded as they
+    // are written back; what they hold stays.
+    for (const [source, written] of [
+        [
+            '| | |\n| --- | --- |\n| ![A](https://example.org/a.png) | ![B](https://example.org/b.png) |',
+            '|                                 |                                 |\n' +
+                '| ------------------------------- | ------------------------------- |\n' +
+                '| ![A](https://example.org/a.png) | ![B](https://example.org/b.png) |'
+        ],
+        ['| A | B |\n| --- | --- |\n| 1 | **2** |\n\nAfter.', '| A   | B     |\n| --- | ----- |\n| 1   | **2** |\n\nAfter.'],
+        ['Before.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |', 'Before.\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |']
+    ]) {
+        const json = markdown.parse(source)
+        assert.doesNotThrow(() => schema.nodeFromJSON(json).check(), `${JSON.stringify(source)} must fit the schema`)
+        assert.ok(
+            json.content.some((node) => node.type === 'table'),
+            `${JSON.stringify(source)}: the table is read as a table`
+        )
+        assert.strictEqual(markdown.serialize(json), written, `${JSON.stringify(source)} keeps its table`)
+        assert.strictEqual(markdown.serialize(markdown.parse(written)), written, 'a table written back stays as it is')
+    }
+
+    // A markdown cell is one line of inline content. A second block or a
+    // break in it was written as `<br>`, which the rendered pages reject as
+    // HTML and the editor read back as the text "<br>". A cell holds one
+    // paragraph, and whatever still holds more is written joined by spaces.
+    const paragraph = (...content) => ({ type: 'paragraph', content })
+    const text = (value) => ({ type: 'text', text: value })
+    const cell = (...content) => ({ type: 'tableCell', content })
+    const tableOf = (...cells) => ({
+        type: 'doc',
+        content: [
+            {
+                type: 'table',
+                content: [
+                    { type: 'tableRow', content: [{ type: 'tableHeader', content: [paragraph(text('A'))] }, { type: 'tableHeader', content: [paragraph(text('B'))] }] },
+                    { type: 'tableRow', content: cells }
+                ]
+            }
+        ]
+    })
+
+    assert.throws(
+        () => schema.nodeFromJSON(tableOf(cell(paragraph(text('1')), paragraph(text('one'))), cell(paragraph(text('2'))))).check(),
+        'a cell holds a single paragraph'
+    )
+    assert.throws(
+        () =>
+            schema
+                .nodeFromJSON(
+                    tableOf(
+                        cell({ type: 'bulletList', content: [{ type: 'listItem', content: [paragraph(text('li'))] }] }),
+                        cell(paragraph(text('2')))
+                    )
+                )
+                .check(),
+        'a cell holds no list'
+    )
+
+    const broken = tableOf(
+        cell(paragraph(text('1')), paragraph(text('one'))),
+        cell(paragraph(text('2'), { type: 'hardBreak' }, text('two')))
+    )
+    const written = markdown.serialize(broken)
+    assert.ok(!written.includes('<br>'), `a cell is written without <br>: ${written}`)
+    const cells = markdown.parse(written).content[0].content[1].content
+    assert.deepStrictEqual(
+        cells.map((entry) => entry.content[0].content.map((node) => node.text).join('')),
+        ['1 one', '2 two'],
+        'what the cells held is read back as their text'
+    )
+}
+
+// Enter, Shift+Enter and Mod+Enter do nothing in a cell, and what they
+// normally do everywhere else.
+{
+    const { extensions } = require('../js/markdown-editor')
+    const cellExtensions = extensions().filter((extension) => ['tableCell', 'tableHeader'].includes(extension.name))
+    assert.strictEqual(cellExtensions.length, 2)
+
+    for (const extension of cellExtensions) {
+        for (const inCell of [true, false]) {
+            const editor = { isActive: (name) => inCell && name === extension.name }
+            const keys = extension.config.addKeyboardShortcuts.call({ editor })
+            for (const key of ['Enter', 'Shift-Enter', 'Mod-Enter']) {
+                assert.strictEqual(keys[key](), inCell, `${key} in ${extension.name}: handled only inside a cell`)
+            }
+        }
+    }
 }
 
 console.log('ui markdown editor contract OK')
