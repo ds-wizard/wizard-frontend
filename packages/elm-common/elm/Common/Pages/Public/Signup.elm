@@ -17,6 +17,12 @@ inside another, and following it would tick the box.
 The form has a honeypot, a second checkbox a person never sees; a
 form that arrives with it ticked is treated as sent and goes nowhere.
 
+Signed up for through an invitation link, the account takes the invitation up.
+With the address the invitation was sent to, the account is ready at once and
+the project is already its: the page leads to logging in, and from there
+straight to the project. With another address, the invitation is taken up when
+the account is confirmed, as any other sign-up is.
+
 -}
 
 import ActionResult exposing (ActionResult(..))
@@ -30,6 +36,7 @@ import Common.Data.Forms.SignupForm as SignupForm exposing (SignupForm)
 import Common.Data.UpdateConfig exposing (UpdateConfig)
 import Common.Pages.Public.Components.Consent as Consent
 import Common.Pages.Public.Layout as PublicLayout
+import Common.Pages.Public.Routes exposing (SignupInvitation)
 import Common.Ports.Dom as Dom
 import Common.Routes as Routes
 import Common.Utils.Form as FormUtils
@@ -37,9 +44,10 @@ import Common.Utils.Form.FormError exposing (FormError)
 import Form exposing (Form)
 import Form.Field
 import Gettext exposing (gettext)
-import Html exposing (Html, div, input, label, text)
+import Html exposing (Html, div, input, label, p, text)
 import Html.Attributes exposing (attribute, checked, class, for, id, name, tabindex, type_)
 import Html.Events exposing (onCheck)
+import String.Format as String
 import Ui.Alert as Alert
 import Ui.AppShell as AppShell
 import Ui.Link as Link
@@ -49,20 +57,24 @@ type alias Model =
     { form : Form FormError SignupForm
     , signingUp : ActionResult String
     , passwordStrength : PasswordStrength.Model
+    , invitation : Maybe SignupInvitation
+    , active : Bool
     }
 
 
-initialModel : AppState -> Model
-initialModel appState =
+initialModel : AppState -> Maybe SignupInvitation -> Model
+initialModel appState mbInvitation =
     { form = SignupForm.initEmpty appState
     , signingUp = Unset
     , passwordStrength = PasswordStrength.init appState
+    , invitation = mbInvitation
+    , active = False
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | PostSignupCompleted (Result ApiError ())
+    | PostSignupCompleted (Result ApiError Bool)
     | PasswordStrengthMsg PasswordStrength.Msg
 
 
@@ -78,7 +90,7 @@ update cfg appState msg model =
                     else
                         ( { model | signingUp = Loading }
                         , Cmd.map cfg.wrapMsg <|
-                            UsersApi.postUserPublic appState (SignupForm.encode signupForm) PostSignupCompleted
+                            UsersApi.postUserPublic appState (SignupForm.encode (Maybe.map .hash model.invitation) signupForm) PostSignupCompleted
                         )
 
                 _ ->
@@ -101,8 +113,8 @@ update cfg appState msg model =
 
         PostSignupCompleted result ->
             case result of
-                Ok _ ->
-                    ( { model | signingUp = Success "" }, focusTitle )
+                Ok active ->
+                    ( { model | signingUp = Success "", active = active }, focusTitle )
 
                 Err error ->
                     ( { model
@@ -141,7 +153,27 @@ view appState model =
         content =
             case model.signingUp of
                 Success _ ->
-                    [ Alert.toHtml (Alert.success (gettext "Sign up was successful. Check your email for the activation link." appState.locale)) ]
+                    case ( model.invitation, model.active ) of
+                        ( Just invitation, True ) ->
+                            let
+                                projectUrl =
+                                    Routes.toUrl appState (Routes.projectsDetail invitation.projectUuid)
+                            in
+                            [ Alert.success ""
+                                |> Alert.toHtmlWithContent
+                                    [ p []
+                                        (String.formatHtml
+                                            (gettext "Your account is ready. %s to open the project." appState.locale)
+                                            [ Link.link { label = gettext "Log in" appState.locale, url = Routes.toUrl appState (Routes.publicLogin (Just projectUrl)) }
+                                                |> Link.withTestId "signup_project-invitation-login"
+                                                |> Link.toHtml
+                                            ]
+                                        )
+                                    ]
+                            ]
+
+                        _ ->
+                            [ Alert.toHtml (Alert.success (gettext "Sign up was successful. Check your email for the activation link." appState.locale)) ]
 
                 _ ->
                     [ FormView.view

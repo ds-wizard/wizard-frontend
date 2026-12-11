@@ -70,13 +70,27 @@ validateAcceptField v =
         Err (Error.value Empty)
 
 
-encode : SignupForm -> E.Value
-encode form =
+{-| The new account, and the invitation it takes up when it is signed up for
+through one.
+-}
+encode : Maybe String -> SignupForm -> E.Value
+encode mbProjectInvitationHash form =
+    let
+        invitation =
+            case mbProjectInvitationHash of
+                Just hash ->
+                    [ ( "projectInvitationHash", E.string hash ) ]
+
+                Nothing ->
+                    []
+    in
     E.object
-        [ ( "email", E.string form.email )
-        , ( "firstName", E.string form.firstName )
-        , ( "lastName", E.string form.lastName )
-        , ( "affiliation", E.maybe E.string form.affiliation )
-        , ( "password", E.string form.password )
-        , ( "role", E.null )
-        ]
+        ([ ( "email", E.string form.email )
+         , ( "firstName", E.string form.firstName )
+         , ( "lastName", E.string form.lastName )
+         , ( "affiliation", E.maybe E.string form.affiliation )
+         , ( "password", E.string form.password )
+         , ( "role", E.null )
+         ]
+            ++ invitation
+        )

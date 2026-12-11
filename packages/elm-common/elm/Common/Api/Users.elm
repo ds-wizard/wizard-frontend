@@ -115,9 +115,12 @@ postUser appState body =
     Request.postWhatever (Context.toServerInfo appState) "/users" body
 
 
-postUserPublic : Context ctx -> E.Value -> ToMsg () msg -> Cmd msg
+{-| Whether the new account is active already: one created through an
+invitation to its own address needs no confirmation.
+-}
+postUserPublic : Context ctx -> E.Value -> ToMsg Bool msg -> Cmd msg
 postUserPublic appState body =
-    Request.postWhatever (Context.toServerInfo appState) "/users" body
+    Request.post (Context.toServerInfo appState) "/users" (D.field "active" D.bool) body
 
 
 putUser : Context ctx -> UuidOrCurrent -> E.Value -> ToMsg User msg -> Cmd msg

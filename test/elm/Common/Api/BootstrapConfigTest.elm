@@ -66,7 +66,7 @@ workspace overrides =
          , ( "projects"
            , E.object
                 [ ( "projectVisibility", E.object [ ( "enabled", E.bool True ), ( "defaultValue", E.string "PrivateProjectVisibility" ) ] )
-                , ( "projectSharing", E.object [ ( "enabled", E.bool True ), ( "defaultValue", E.string "RestrictedProjectSharing" ), ( "anonymousEnabled", E.bool False ) ] )
+                , ( "projectSharing", E.object [ ( "enabled", E.bool True ), ( "defaultValue", E.string "RestrictedProjectSharing" ), ( "anonymousEnabled", E.bool False ), ( "invitationsEnabled", E.bool False ), ( "invitationExpiration", E.int 14 ) ] )
                 , ( "projectCreation", E.string "TemplateAndCustomProjectCreation" )
                 , ( "summaryReport", E.object [ ( "enabled", E.bool True ) ] )
                 , ( "projectTagging", E.object [ ( "enabled", E.bool True ), ( "tags", E.list E.string [] ) ] )

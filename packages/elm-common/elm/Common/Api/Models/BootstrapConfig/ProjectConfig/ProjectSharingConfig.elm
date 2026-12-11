@@ -13,6 +13,8 @@ type alias ProjectSharingConfig =
     { enabled : Bool
     , defaultValue : ProjectSharing
     , anonymousEnabled : Bool
+    , invitationsEnabled : Bool
+    , invitationExpiration : Int
     }
 
 
@@ -22,6 +24,8 @@ decoder =
         |> D.required "enabled" D.bool
         |> D.required "defaultValue" ProjectSharing.decoder
         |> D.required "anonymousEnabled" D.bool
+        |> D.required "invitationsEnabled" D.bool
+        |> D.required "invitationExpiration" D.int
 
 
 default : ProjectSharingConfig
@@ -29,4 +33,6 @@ default =
     { enabled = True
     , defaultValue = ProjectSharing.Restricted
     , anonymousEnabled = False
+    , invitationsEnabled = False
+    , invitationExpiration = 14
     }

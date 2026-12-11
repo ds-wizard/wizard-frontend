@@ -1,5 +1,6 @@
 module Common.Pages.Projects.Components.ShareModal exposing
-    ( Model
+    ( Candidate
+    , Model
     , Msg
     , ShareData
     , UpdateConfig
@@ -39,6 +40,16 @@ unavailable with the reason as their tooltip (`Field.withDisabledReason`,
 `Button.withDisabledReason`) — still focusable, so the reason reaches a keyboard
 and a screen reader and not only a pointer.
 
+**Inviting by email.** When the organization or the workspace allows it,
+the users' picker also offers to invite the address typed into it: an
+`InviteEmail` among the suggestions, after them, as the search matches parts
+of names and addresses and a suggestion does not show its address. Choosing it
+adds a pending row to a second list of the form, `invitations`, saved with the
+same request. The pending invitations a project already has come only with its
+detail, so the dialog loads them itself when it opens; until they are there, it
+offers no invitations and sends none, since the server takes the list it is
+sent as the whole of them.
+
 **No selects inside sentences.** "Other logged-in users can [view] the
 project." is not a `select` inside a sentence, which the design system has no
 room for: a select is a labeled field. The words are the label instead,
@@ -50,15 +61,18 @@ import ActionResult exposing (ActionResult(..))
 import Browser.Dom as BrowserDom
 import Common.Api.ApiError as ApiError exposing (ApiError)
 import Common.Api.Models.Member as Member
+import Common.Api.Models.Pagination exposing (Pagination)
 import Common.Api.Models.Permission exposing (Permission)
 import Common.Api.Models.Project.ProjectSharing as ProjectSharing exposing (ProjectSharing)
 import Common.Api.Models.Project.ProjectVisibility as ProjectVisibility exposing (ProjectVisibility)
 import Common.Api.Models.ProjectCommon exposing (ProjectCommon)
+import Common.Api.Models.ProjectInvitation exposing (ProjectInvitation)
 import Common.Api.Models.ProjectPermission as ProjectPermission
 import Common.Api.Models.User as User
 import Common.Api.Models.UserGroupSuggestion exposing (UserGroupSuggestion)
 import Common.Api.Models.UserSuggestion exposing (UserSuggestion)
 import Common.Api.Projects as ProjectsApi
+import Common.Api.Request exposing (ToMsg)
 import Common.Api.UserGroups as UserGroupsApi
 import Common.Api.Users as UsersApi
 import Common.Api.Workspaces as WorkspacesApi
@@ -66,24 +80,32 @@ import Common.Components.Copyable as Copyable
 import Common.Components.Form as Form
 import Common.Components.Form.Field as FormField
 import Common.Components.GuideLink as GuideLink
+import Common.Components.ItemSummary exposing (Item)
 import Common.Components.TypeHint as TypeHint
 import Common.Components.UserAvatar as UserAvatar
 import Common.Data.AppState as AppState exposing (AppState)
+import Common.Data.Feature as Feature
 import Common.Data.Forms.ProjectShareForm as ProjectShareForm exposing (ProjectShareForm)
 import Common.Data.Forms.ProjectShareFormMemberPermType as MemberPerms
 import Common.Data.Forms.ProjectShareFormMemberType as MemberType exposing (ProjectShareFormMemberType(..))
 import Common.Data.GuideLinks as GuideLinks
+import Common.Data.PaginationQueryString exposing (PaginationQueryString)
 import Common.Routes as Routes
 import Common.Utils.Form.FormError exposing (FormError)
 import Common.Utils.RequestHelpers as RequestHelpers
+import Common.Utils.TimeUtils as TimeUtils
+import Dict exposing (Dict)
 import Form as ElmForm exposing (Form)
 import Form.Field
+import Form.Validate
 import Gettext exposing (gettext)
 import Html exposing (Html)
 import List.Extra as List
 import String.Format as String
 import Task
 import Task.Extra as Task
+import Time
+import Ui.Alert as Alert
 import Ui.Badge as Badge
 import Ui.Button as Button
 import Ui.Copy as Copy
@@ -107,12 +129,26 @@ type alias Model =
     , savingSharing : ActionResult String
     , projectShareForm : Form FormError ProjectShareForm
     , projectUuid : Uuid
-    , userTypeHint : TypeHint.Model UserSuggestion
+    , userTypeHint : TypeHint.Model Candidate
     , userGroupTypeHint : TypeHint.Model UserGroupSuggestion
     , users : List UserSuggestion
     , userGroups : List UserGroupSuggestion
+    , invitations : ActionResult (List ProjectInvitation)
+    , resending : Dict String (ActionResult String)
     , copy : Copy.Model
     }
+
+
+{-| What the users' picker offers: somebody who has an account, or to invite
+the address that was typed.
+
+`noMatch` is whether the search found nobody at all, which the option then
+says: the owner may have expected the person to be there.
+
+-}
+type Candidate
+    = ExistingUser UserSuggestion
+    | InviteEmail { email : String, noMatch : Bool }
 
 
 initialModel : Model
@@ -125,6 +161,8 @@ initialModel =
     , userGroupTypeHint = TypeHint.init
     , users = []
     , userGroups = []
+    , invitations = Unset
+    , resending = Dict.empty
     , copy = Copy.init
     }
 
@@ -144,6 +182,8 @@ setProject project model =
         , users = List.filterMap (.member >> Member.toUserSuggestion) project.permissions
         , userGroups = List.filterMap (.member >> Member.toUserGroupSuggestion) project.permissions
         , savingSharing = Unset
+        , invitations = Unset
+        , resending = Dict.empty
     }
 
 
@@ -155,11 +195,15 @@ type Msg
     = Open ProjectCommon
     | Close
     | FormMsg ElmForm.Msg
-    | UserTypeHintMsg (TypeHint.Msg UserSuggestion)
+    | UserTypeHintMsg (TypeHint.Msg Candidate)
     | UserGroupTypeHintMsg (TypeHint.Msg UserGroupSuggestion)
-    | AddUser UserSuggestion
+    | AddCandidate Candidate
     | AddUserGroup UserGroupSuggestion
-    | PutShareCompleted ShareData (Result ApiError ())
+    | GetInvitationsCompleted Uuid (Result ApiError (List ProjectInvitation))
+    | ResendInvitation Uuid
+    | ResendInvitationCompleted Uuid (Result ApiError ())
+    | PutShareCompleted Bool ShareData (Result ApiError ())
+    | GetProjectCompleted ShareData (Result ApiError ProjectCommon)
     | CopyMsg Copy.Msg
     | NoOp
 
@@ -193,7 +237,17 @@ update : UpdateConfig msg -> AppState -> Msg -> Model -> ( Model, Cmd msg )
 update cfg appState msg model =
     case msg of
         Open project ->
-            ( setProject project { model | visible = True }, Cmd.none )
+            let
+                opened =
+                    setProject project { model | visible = True }
+            in
+            if Feature.projectInvitations appState then
+                ( { opened | invitations = Loading }
+                , ProjectsApi.getInvitations appState project.uuid (cfg.wrapMsg << GetInvitationsCompleted project.uuid)
+                )
+
+            else
+                ( { opened | invitations = Success [] }, Cmd.none )
 
         Close ->
             -- The dialog gives focus back to the button that opened it, so
@@ -208,20 +262,14 @@ update cfg appState msg model =
                 ( userTypeHint, cmd ) =
                     TypeHint.update appState
                         { wrapMsg = cfg.wrapMsg << UserTypeHintMsg
-                        , getTypeHints =
-                            case appState.workspaceUuid of
-                                Just workspaceUuid ->
-                                    WorkspacesApi.getMemberSuggestions appState workspaceUuid
-
-                                Nothing ->
-                                    UsersApi.getUsersSuggestions appState
+                        , getTypeHints = getCandidates appState (canInvite appState model)
                         , getError = gettext "Unable to get users." appState.locale
-                        , setReply = cfg.wrapMsg << AddUser
+                        , setReply = cfg.wrapMsg << AddCandidate
                         , clearReply = Nothing
-                        , filterResults = Just (notAlreadyAMember model << .uuid)
+                        , filterResults = Just (notInForm model)
                         , logoutMsg = cfg.logoutMsg
                         , id = usersFieldId
-                        , toKey = Uuid.toString << .uuid
+                        , toKey = candidateKey
                         }
                         typeHintMsg
                         model.userTypeHint
@@ -247,16 +295,26 @@ update cfg appState msg model =
             in
             ( { model | userGroupTypeHint = userGroupTypeHint }, cmd )
 
-        AddUser user ->
+        AddCandidate candidate ->
             -- The picker is emptied again: it is the way to add somebody, not
             -- a field holding a value, and the person just added is now a row.
-            ( { model
-                | userTypeHint = TypeHint.setSelected Nothing model.userTypeHint
-                , projectShareForm = appendMember UserProjectPermType user.uuid model.projectShareForm
-                , users = List.uniqueBy (Uuid.toString << .uuid) (user :: model.users)
-              }
-            , Cmd.none
-            )
+            let
+                emptied =
+                    { model | userTypeHint = TypeHint.setSelected Nothing model.userTypeHint }
+            in
+            case candidate of
+                ExistingUser user ->
+                    ( { emptied
+                        | projectShareForm = appendMember UserProjectPermType user.uuid model.projectShareForm
+                        , users = List.uniqueBy (Uuid.toString << .uuid) (user :: model.users)
+                      }
+                    , Cmd.none
+                    )
+
+                InviteEmail invite ->
+                    ( { emptied | projectShareForm = appendInvitation invite.email MemberPerms.Viewer model.projectShareForm }
+                    , Cmd.none
+                    )
 
         AddUserGroup userGroup ->
             ( { model
@@ -267,20 +325,103 @@ update cfg appState msg model =
             , Cmd.none
             )
 
-        PutShareCompleted shareData result ->
+        GetInvitationsCompleted projectUuid result ->
+            if projectUuid == model.projectUuid && ActionResult.isLoading model.invitations then
+                case result of
+                    Ok invitations ->
+                        ( { model
+                            | invitations = Success invitations
+                            , projectShareForm =
+                                List.foldl
+                                    (\invitation -> appendInvitation invitation.email (MemberPerms.fromPerms invitation.perms))
+                                    model.projectShareForm
+                                    invitations
+                          }
+                        , Cmd.none
+                        )
+
+                    Err error ->
+                        ( { model | invitations = ApiError.toActionResult appState (gettext "Unable to get pending invitations." appState.locale) error }
+                        , RequestHelpers.getResultCmd cfg.logoutMsg result
+                        )
+
+            else
+                ( model, Cmd.none )
+
+        ResendInvitation invitationUuid ->
+            ( { model | resending = Dict.insert (Uuid.toString invitationUuid) Loading model.resending }
+            , ProjectsApi.postInvitationResend appState model.projectUuid invitationUuid (cfg.wrapMsg << ResendInvitationCompleted invitationUuid)
+            )
+
+        ResendInvitationCompleted invitationUuid result ->
             case result of
                 Ok _ ->
-                    ( { model | visible = False, savingSharing = Unset }
-                    , Task.dispatch (cfg.onSaveMsg shareData)
+                    let
+                        -- The server answers with nothing, so the new expiry
+                        -- is the one it gives a new invitation; reopening
+                        -- the dialog shows its exact value.
+                        renewed invitation =
+                            if invitation.uuid == invitationUuid then
+                                { invitation | expiresAt = invitationExpiry appState }
+
+                            else
+                                invitation
+                    in
+                    ( { model
+                        | resending = Dict.insert (Uuid.toString invitationUuid) (Success "") model.resending
+                        , invitations = ActionResult.map (List.map renewed) model.invitations
+                      }
+                    , Cmd.none
                     )
 
                 Err error ->
-                    ( { model | savingSharing = ApiError.toActionResult appState (gettext "Questionnaire could not be saved." appState.locale) error }
+                    ( { model | resending = Dict.insert (Uuid.toString invitationUuid) (ApiError.toActionResult appState (gettext "The invitation could not be sent again." appState.locale) error) model.resending }
+                    , RequestHelpers.getResultCmd cfg.logoutMsg result
+                    )
+
+        PutShareCompleted reload shareData result ->
+            case result of
+                Ok _ ->
+                    if reload then
+                        -- An invited address may have been somebody's in the
+                        -- workspace, who is now a member this dialog never saw
+                        -- as a suggestion: the header learns who from the
+                        -- project itself.
+                        ( model
+                        , ProjectsApi.get appState cfg.projectUuid (cfg.wrapMsg << GetProjectCompleted shareData)
+                        )
+
+                    else
+                        ( { model | visible = False, savingSharing = Unset }
+                        , Task.dispatch (cfg.onSaveMsg shareData)
+                        )
+
+                Err error ->
+                    ( { model | savingSharing = ApiError.toActionResult appState (gettext "Project sharing could not be saved." appState.locale) error }
                     , Cmd.batch
                         [ Form.focusErrorSummary
                         , RequestHelpers.getResultCmd cfg.logoutMsg result
                         ]
                     )
+
+        GetProjectCompleted shareData result ->
+            let
+                -- The sharing was saved either way; without the project, the
+                -- header has what the dialog knew.
+                savedShareData =
+                    case result of
+                        Ok project ->
+                            { permissions = project.permissions
+                            , sharing = project.sharing
+                            , visibility = project.visibility
+                            }
+
+                        Err _ ->
+                            shareData
+            in
+            ( { model | visible = False, savingSharing = Unset }
+            , Task.dispatch (cfg.onSaveMsg savedShareData)
+            )
 
         CopyMsg copyMsg ->
             let
@@ -297,11 +438,15 @@ handleFormMsg : UpdateConfig msg -> AppState -> ElmForm.Msg -> Model -> ( Model,
 handleFormMsg cfg appState formMsg model =
     case ( formMsg, ElmForm.getOutput model.projectShareForm ) of
         ( ElmForm.Submit, Just form ) ->
+            let
+                withInvitations =
+                    canInvite appState model
+            in
             ( { model | savingSharing = Loading }
             , ProjectsApi.putShare appState
                 cfg.projectUuid
-                (ProjectShareForm.encode form)
-                (cfg.wrapMsg << PutShareCompleted (toShareData model form))
+                (ProjectShareForm.encode withInvitations form)
+                (cfg.wrapMsg << PutShareCompleted (withInvitations && not (List.isEmpty form.invitations)) (toShareData model form))
             )
 
         _ ->
@@ -312,10 +457,10 @@ handleFormMsg cfg appState formMsg model =
             ( { model | projectShareForm = projectShareForm }
             , case formMsg of
                 ElmForm.RemoveItem removedField index ->
-                    if removedField == permissionsField then
+                    if removedField == permissionsField || removedField == invitationsField then
                         -- The button that was pressed went with its row, so
                         -- focus moves to the row that took its place.
-                        Cmd.map cfg.wrapMsg (focusAfterRemove index projectShareForm)
+                        Cmd.map cfg.wrapMsg (focusAfterRemove removedField index projectShareForm)
 
                     else
                         Cmd.none
@@ -346,27 +491,135 @@ appendMember memberType memberUuid form =
         ]
 
 
+{-| A pending row for an address, as a viewer like a member just added. It is
+sent when the dialog is saved.
+-}
+appendInvitation : String -> MemberPerms.ProjectShareFormMemberPermType -> Form FormError ProjectShareForm -> Form FormError ProjectShareForm
+appendInvitation email perms form =
+    let
+        index =
+            List.length (ElmForm.getListIndexes invitationsField form)
+
+        setString field value =
+            ElmForm.Input (invitationPath index field) ElmForm.Text (Form.Field.String value)
+    in
+    List.foldl (ElmForm.update ProjectShareForm.validation)
+        form
+        [ ElmForm.Append invitationsField
+        , setString "email" email
+        , setString "perms" (MemberPerms.toString perms)
+        ]
+
+
 {-| The permission of the row that is now where the removed one was, or of the
 one before it when the last row went. Nothing to focus when no rows are left:
 the dialog holds focus, and Tab from there reaches its first control.
 -}
-focusAfterRemove : Int -> Form FormError ProjectShareForm -> Cmd Msg
-focusAfterRemove removed form =
+focusAfterRemove : String -> Int -> Form FormError ProjectShareForm -> Cmd Msg
+focusAfterRemove listField removed form =
     let
         remaining =
-            List.length (ElmForm.getListIndexes permissionsField form)
+            List.length (ElmForm.getListIndexes listField form)
     in
     if remaining == 0 then
         Cmd.none
 
     else
         Task.attempt (always NoOp)
-            (BrowserDom.focus (FormField.fieldId (permissionPath (min removed (remaining - 1)) "perms")))
+            (BrowserDom.focus (FormField.fieldId (listField ++ "." ++ String.fromInt (min removed (remaining - 1)) ++ ".perms")))
 
 
 notAlreadyAMember : Model -> Uuid -> Bool
 notAlreadyAMember model uuid =
     List.notMember (Uuid.toString uuid) (ProjectShareForm.getMemberUuids model.projectShareForm)
+
+
+notInForm : Model -> Candidate -> Bool
+notInForm model candidate =
+    case candidate of
+        ExistingUser user ->
+            notAlreadyAMember model user.uuid
+
+        InviteEmail invite ->
+            List.notMember invite.email (List.map String.toLower (ProjectShareForm.getInvitationEmails model.projectShareForm))
+
+
+candidateKey : Candidate -> String
+candidateKey candidate =
+    case candidate of
+        ExistingUser user ->
+            Uuid.toString user.uuid
+
+        InviteEmail invite ->
+            "invite-" ++ invite.email
+
+
+{-| New invitations may be added, and the save carries the invitations: they
+are allowed, and the ones the project already has are loaded. Without them,
+the list saved would revoke every invitation it left out.
+-}
+canInvite : AppState -> Model -> Bool
+canInvite appState model =
+    Feature.projectInvitations appState && ActionResult.isSuccess model.invitations
+
+
+{-| The users the search finds and, when the query is an email address and
+invitations may be added, the offer to invite it after them.
+-}
+getCandidates : AppState -> Bool -> PaginationQueryString -> ToMsg (Pagination Candidate) msg -> Cmd msg
+getCandidates appState invitationsAllowed qs toMsg =
+    let
+        getSuggestions =
+            case appState.workspaceUuid of
+                Just workspaceUuid ->
+                    WorkspacesApi.getMemberSuggestions appState workspaceUuid
+
+                Nothing ->
+                    UsersApi.getUsersSuggestions appState
+
+        email =
+            String.toLower (String.trim (Maybe.withDefault "" qs.q))
+
+        invite users =
+            if invitationsAllowed && isEmail email then
+                [ InviteEmail { email = email, noMatch = List.isEmpty users } ]
+
+            else
+                []
+
+        toCandidates pagination =
+            { items = List.map ExistingUser pagination.items ++ invite pagination.items
+            , page = pagination.page
+            }
+    in
+    getSuggestions qs (toMsg << Result.map toCandidates)
+
+
+{-| The form's own test of an address, so an address that may be invited is
+also one the form accepts.
+-}
+isEmail : String -> Bool
+isEmail value =
+    case Form.Validate.email (Form.Field.value (Form.Field.String value)) of
+        Ok _ ->
+            True
+
+        Err _ ->
+            False
+
+
+{-| When an invitation sent now would expire.
+-}
+invitationExpiry : AppState -> Time.Posix
+invitationExpiry appState =
+    Time.millisToPosix
+        (Time.posixToMillis appState.currentTime
+            + appState.config.project.projectSharing.invitationExpiration
+            * 24
+            * 60
+            * 60
+            * 1000
+        )
 
 
 toShareData : Model -> ProjectShareForm -> ShareData
@@ -405,6 +658,16 @@ permissionsField =
 permissionPath : Int -> String -> String
 permissionPath index field =
     permissionsField ++ "." ++ String.fromInt index ++ "." ++ field
+
+
+invitationsField : String
+invitationsField =
+    "invitations"
+
+
+invitationPath : Int -> String -> String
+invitationPath index field =
+    invitationsField ++ "." ++ String.fromInt index ++ "." ++ field
 
 
 usersFieldId : String
@@ -506,37 +769,212 @@ userGroupsSection appState model =
         :: memberList (userGroupRow appState model) model
 
 
+{-| The users a project is shared with and, after them, the people invited by
+email who have not used their link yet: one list, as both are people.
+-}
 usersSection : AppState -> Model -> List (Html Msg)
 usersSection appState model =
-    TypeHint.view appState
-        { id = usersFieldId
-        , label = gettext "Users" appState.locale
-        , placeholder = gettext "Add users" appState.locale
-        , required = False
-        , error = Nothing
-        , hint = Nothing
-        , clearable = False
-        , viewItem =
-            \user ->
-                { label = User.fullName user
-                , code = Nothing
-                , badges = []
-                , description = user.affiliation
-                , icon =
-                    Just
-                        (UserAvatar.user
-                            { firstName = user.firstName
-                            , lastName = user.lastName
-                            , imageUrl = user.imageUrl
-                            , gravatarHash = Just user.gravatarHash
-                            }
-                        )
+    let
+        -- An invitation does not let anybody sign up where registration is
+        -- closed, which the owner might expect it to.
+        hint =
+            if Feature.projectInvitations appState && not appState.config.authentication.registrationEnabled then
+                Just (gettext "Only people who can already log in will be able to accept an invitation." appState.locale)
+
+            else
+                Nothing
+
+        typeHint =
+            TypeHint.view appState
+                { id = usersFieldId
+                , label = gettext "Users" appState.locale
+                , placeholder =
+                    if canInvite appState model then
+                        gettext "Add users or invite by email" appState.locale
+
+                    else
+                        gettext "Add users" appState.locale
+                , required = False
+                , error = Nothing
+                , hint = hint
+                , clearable = False
+                , viewItem = viewCandidate appState
+                , toKey = candidateKey
+                , wrapMsg = UserTypeHintMsg
                 }
-        , toKey = Uuid.toString << .uuid
-        , wrapMsg = UserTypeHintMsg
-        }
-        model.userTypeHint
-        :: memberList (userRow appState model) model
+                model.userTypeHint
+
+        rows =
+            List.filterMap (userRow appState model) (ElmForm.getListIndexes permissionsField model.projectShareForm)
+                ++ List.map (invitationRow appState model) (ElmForm.getListIndexes invitationsField model.projectShareForm)
+
+        errors =
+            List.map (Alert.toHtml << Alert.danger)
+                (List.filterMap errorMessage (ActionResult.map (always "") model.invitations :: Dict.values model.resending))
+    in
+    typeHint
+        :: errors
+        ++ (if List.isEmpty rows then
+                []
+
+            else
+                [ ListItem.tiles rows ]
+           )
+
+
+viewCandidate : AppState -> Candidate -> Item
+viewCandidate appState candidate =
+    case candidate of
+        ExistingUser user ->
+            { label = User.fullName user
+            , code = Nothing
+            , badges = []
+            , description = user.affiliation
+            , icon =
+                Just
+                    (UserAvatar.user
+                        { firstName = user.firstName
+                        , lastName = user.lastName
+                        , imageUrl = user.imageUrl
+                        , gravatarHash = Just user.gravatarHash
+                        }
+                    )
+            }
+
+        InviteEmail invite ->
+            { label = String.format (gettext "Invite %s" appState.locale) [ invite.email ]
+            , code = Nothing
+            , badges = []
+            , description =
+                if invite.noMatch then
+                    case appState.workspaceUuid of
+                        Just _ ->
+                            Just (gettext "No workspace member with this email found" appState.locale)
+
+                        Nothing ->
+                            Just (gettext "No user with this email found" appState.locale)
+
+                else
+                    Nothing
+            , icon = Just (invitationIcon invite.email)
+            }
+
+
+errorMessage : ActionResult a -> Maybe String
+errorMessage result =
+    case result of
+        Error message ->
+            Just message
+
+        _ ->
+            Nothing
+
+
+invitationIcon : String -> ItemIcon.ItemIcon
+invitationIcon email =
+    ItemIcon.view email
+        |> ItemIcon.withGlyph (Icon.solid "fa-envelope")
+
+
+{-| Somebody invited and not in yet: the address, that the invitation is
+pending, and until when it is valid — or that it is sent on Save, for one
+added just now.
+-}
+invitationRow : AppState -> Model -> Int -> ListItem.ListItem Msg
+invitationRow appState model index =
+    let
+        email =
+            Maybe.withDefault "" (ElmForm.getFieldAsString (invitationPath index "email") model.projectShareForm).value
+
+        stored =
+            storedInvitation email model
+
+        status =
+            case stored of
+                Just invitation ->
+                    String.format (gettext "Expires %s" appState.locale)
+                        [ TimeUtils.toReadableDate appState.timeZone invitation.expiresAt ]
+
+                Nothing ->
+                    gettext "Sent when you save" appState.locale
+    in
+    ListItem.item (Html.text email)
+        |> ListItem.withIcon (ItemIcon.toHtml (invitationIcon email))
+        |> ListItem.withFragments
+            [ Badge.toHtml (Badge.warning (gettext "Pending" appState.locale))
+            , Text.muted status
+            ]
+        |> ListItem.withActions (invitationActions appState model index email stored)
+        |> ListItem.withTestId ("share-invitations_item_" ++ email)
+
+
+storedInvitation : String -> Model -> Maybe ProjectInvitation
+storedInvitation email model =
+    ActionResult.withDefault [] model.invitations
+        |> List.find (.email >> String.toLower >> (==) (String.toLower email))
+
+
+{-| The invited role, sending the invitation again, and revoking it. Sending
+again is there only for an invitation already sent whose role has not been
+changed: a changed one is sent again by Save anyway.
+-}
+invitationActions : AppState -> Model -> Int -> String -> Maybe ProjectInvitation -> Html Msg
+invitationActions appState model index email stored =
+    let
+        permissionSelect =
+            FormField.select appState
+                model.projectShareForm
+                (invitationPath index "perms")
+                (String.format (gettext "Permissions for %s" appState.locale) [ email ])
+                (MemberPerms.formOptions appState)
+                |> FormField.withHiddenLabel
+                |> FormField.toHtml
+                |> Html.map FormMsg
+
+        permsUnchanged invitation =
+            (ElmForm.getFieldAsString (invitationPath index "perms") model.projectShareForm).value
+                == Just (MemberPerms.toString (MemberPerms.fromPerms invitation.perms))
+
+        resendButton =
+            case stored of
+                Just invitation ->
+                    if permsUnchanged invitation then
+                        let
+                            state =
+                                Maybe.withDefault Unset (Dict.get (Uuid.toString invitation.uuid) model.resending)
+                        in
+                        [ Button.iconOnly (Icon.solid "fa-paper-plane")
+                            (gettext "Resend" appState.locale)
+                            (ResendInvitation invitation.uuid)
+                            |> Button.withLoading (ActionResult.isLoading state)
+                            |> Button.withDone (ActionResult.isSuccess state)
+                            |> Button.withAccessibleName
+                                (if ActionResult.isSuccess state then
+                                    String.format (gettext "Invitation to %s sent" appState.locale) [ email ]
+
+                                 else
+                                    String.format (gettext "Resend invitation to %s" appState.locale) [ email ]
+                                )
+                            |> Button.withTooltip
+                            |> Button.withTestId ("share-invitations_resend_" ++ email)
+                            |> Button.toHtml
+                        ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        revokeButton =
+            Button.dangerIconOnly (Icon.solid "fa-xmark")
+                (gettext "Revoke" appState.locale)
+                (FormMsg (ElmForm.RemoveItem invitationsField index))
+                |> Button.withAccessibleName (String.format (gettext "Revoke invitation for %s" appState.locale) [ email ])
+                |> Button.withTooltip
+                |> Button.toHtml
+    in
+    Layout.inline (permissionSelect :: resendButton ++ [ revokeButton ])
 
 
 {-| The rows one kind of member has. Both kinds are indexes into the same form

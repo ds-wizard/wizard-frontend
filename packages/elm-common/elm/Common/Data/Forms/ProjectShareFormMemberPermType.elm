@@ -2,7 +2,9 @@ module Common.Data.Forms.ProjectShareFormMemberPermType exposing
     ( ProjectShareFormMemberPermType(..)
     , encode
     , formOptions
+    , fromPerms
     , initFromPerms
+    , toLabel
     , toPerms
     , toString
     , validation
@@ -10,6 +12,7 @@ module Common.Data.Forms.ProjectShareFormMemberPermType exposing
 
 import Common.Api.Models.ProjectPerm as ProjectPerm
 import Common.Data.AppState exposing (AppState)
+import Common.Data.Context exposing (WithLocale)
 import Common.Utils.Form.FormError exposing (FormError)
 import Form.Error as Error exposing (ErrorValue(..))
 import Form.Field as Field exposing (Field)
@@ -26,19 +29,25 @@ type ProjectShareFormMemberPermType
 
 
 initFromPerms : List String -> Field
-initFromPerms perms =
-    Field.string <|
-        if List.member ProjectPerm.admin perms then
-            toString Owner
+initFromPerms =
+    Field.string << toString << fromPerms
 
-        else if List.member ProjectPerm.edit perms then
-            toString Editor
 
-        else if List.member ProjectPerm.comment perms then
-            toString Commenter
+{-| The role a list of permissions amounts to: the highest of them.
+-}
+fromPerms : List String -> ProjectShareFormMemberPermType
+fromPerms perms =
+    if List.member ProjectPerm.admin perms then
+        Owner
 
-        else
-            toString Viewer
+    else if List.member ProjectPerm.edit perms then
+        Editor
+
+    else if List.member ProjectPerm.comment perms then
+        Commenter
+
+    else
+        Viewer
 
 
 toString : ProjectShareFormMemberPermType -> String
@@ -57,13 +66,25 @@ toString perms =
             "Owner"
 
 
+toLabel : WithLocale a -> ProjectShareFormMemberPermType -> String
+toLabel appState perms =
+    case perms of
+        Viewer ->
+            gettext "Viewer" appState.locale
+
+        Commenter ->
+            gettext "Commenter" appState.locale
+
+        Editor ->
+            gettext "Editor" appState.locale
+
+        Owner ->
+            gettext "Owner" appState.locale
+
+
 formOptions : AppState -> List ( String, String )
 formOptions appState =
-    [ ( toString Viewer, gettext "Viewer" appState.locale )
-    , ( toString Commenter, gettext "Commenter" appState.locale )
-    , ( toString Editor, gettext "Editor" appState.locale )
-    , ( toString Owner, gettext "Owner" appState.locale )
-    ]
+    List.map (\perms -> ( toString perms, toLabel appState perms )) [ Viewer, Commenter, Editor, Owner ]
 
 
 validation : Validation FormError ProjectShareFormMemberPermType

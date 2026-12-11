@@ -169,7 +169,9 @@ sharedRoutes =
     -- Public
     , ( "public login", PublicRoute (Common.Pages.Public.Routes.LoginRoute Nothing) )
     , ( "public login with original url", PublicRoute (Common.Pages.Public.Routes.LoginRoute (Just "/projects")) )
-    , ( "public signup", PublicRoute Common.Pages.Public.Routes.SignupRoute )
+    , ( "public signup", PublicRoute (Common.Pages.Public.Routes.SignupRoute Nothing) )
+    , ( "public signup through an invitation", PublicRoute (Common.Pages.Public.Routes.SignupRoute (Just { hash = "hash123", projectUuid = uuid1 })) )
+    , ( "public project invitation", PublicRoute (Common.Pages.Public.Routes.ProjectInvitationRoute "hash123") )
     , ( "public forgotten password", PublicRoute Common.Pages.Public.Routes.ForgottenPasswordRoute )
     , ( "public logout successful", PublicRoute Common.Pages.Public.Routes.LogoutSuccessful )
 
@@ -234,6 +236,20 @@ parseTests =
         , test "the tenants are this client's own" <|
             \_ ->
                 Expect.equal (DswRoutes.tenantsDetail uuid1) (parse ("/tenants/" ++ Uuid.toString uuid1))
+        , test "an invitation link is a public page" <|
+            \_ ->
+                Expect.equal (DswRoutes.Shared (PublicRoute (Common.Pages.Public.Routes.ProjectInvitationRoute "hash123"))) (parse "/project-invitations/hash123")
+        , test "a sign-up through an invitation has its hash and project" <|
+            \_ ->
+                Expect.equal
+                    (DswRoutes.Shared (PublicRoute (Common.Pages.Public.Routes.SignupRoute (Just { hash = "hash123", projectUuid = uuid1 }))))
+                    (parse ("/signup?projectInvitation=hash123&project=" ++ Uuid.toString uuid1))
+        , test "a sign-up without the project is the plain sign-up" <|
+            \_ ->
+                Expect.equal (DswRoutes.Shared (PublicRoute (Common.Pages.Public.Routes.SignupRoute Nothing))) (parse "/signup?projectInvitation=hash123")
+        , test "a sign-up with a project that is not a uuid is the plain sign-up" <|
+            \_ ->
+                Expect.equal (DswRoutes.Shared (PublicRoute (Common.Pages.Public.Routes.SignupRoute Nothing))) (parse "/signup?projectInvitation=hash123&project=nope")
         , test "an unknown path is Not Found" <|
             \_ ->
                 Expect.equal (DswRoutes.Shared NotFoundRoute) (parse "/this-does-not-exist")

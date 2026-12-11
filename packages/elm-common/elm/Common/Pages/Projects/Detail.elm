@@ -864,7 +864,7 @@ updatePage cfg appState msg model =
                             ( { model | addingToMyProjects = Loading }
                             , ProjectsApi.putShare appState
                                 model.uuid
-                                (ProjectShareForm.encode form)
+                                (ProjectShareForm.encode False form)
                                 (cfg.wrapMsg << PutShareCompleted)
                             )
 
