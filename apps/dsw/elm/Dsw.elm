@@ -283,6 +283,10 @@ decideInitialRoute model location route originalRoute =
                 ( _, PublicRoutes.OpenIdCallback _ _ _ _ _ ) ->
                     dispatchUrlChange
 
+                -- Logged in, the invitation is taken up for the account at once.
+                ( _, PublicRoutes.ProjectInvitationRoute _ ) ->
+                    dispatchUrlChange
+
                 ( True, _ ) ->
                     Routes.navigate model.appState Routes.DashboardRoute
 

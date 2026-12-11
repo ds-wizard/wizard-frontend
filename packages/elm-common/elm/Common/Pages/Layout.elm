@@ -274,7 +274,10 @@ pageName appState route =
                 PublicRoutes.OpenIdCallback _ _ _ _ _ ->
                     gettext "Log In" l
 
-                PublicRoutes.SignupRoute ->
+                PublicRoutes.ProjectInvitationRoute _ ->
+                    gettext "Project Invitation" l
+
+                PublicRoutes.SignupRoute _ ->
                     gettext "Sign Up" l
 
                 PublicRoutes.SignupConfirmationRoute _ _ ->

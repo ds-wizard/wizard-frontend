@@ -111,6 +111,18 @@ formView appState form =
             else
                 []
 
+        invitationExpirationInput =
+            if isOn "questionnaireSharingInvitationsEnabled" then
+                [ UiForm.nested
+                    [ Field.number appState form "questionnaireSharingInvitationExpiration" (gettext "Invitation Expiration" appState.locale)
+                        |> Field.withHintMarkdown (gettext "How long an invitation link stays valid, in **days**." appState.locale)
+                        |> Field.toHtml
+                    ]
+                ]
+
+            else
+                []
+
         projectTaggingInput =
             if isOn "projectTaggingEnabled" then
                 [ UiForm.nested
@@ -141,6 +153,12 @@ formView appState form =
                         |> Field.withHintMarkdown (gettext "If *Project Sharing* is enabled, this value is pre-selected when creating a new project. If *Project Sharing* is disabled, this value is used implicitly for new projects." appState.locale)
                         |> Field.toHtml
                    , Separator.line
+                   , toggle "questionnaireSharingInvitationsEnabled"
+                        (gettext "Email Invitations" appState.locale)
+                        (gettext "If enabled, users who can share a project can invite people without an account by email. An invitation never allows signing up when registration is closed." appState.locale)
+                   ]
+                ++ invitationExpirationInput
+                ++ [ Separator.line
                    , Field.radioGroup appState form "questionnaireCreation" (gettext "Project Creation" appState.locale) (choices (ProjectCreation.richFormOptions appState))
                         |> Field.toHtml
                    , Separator.line

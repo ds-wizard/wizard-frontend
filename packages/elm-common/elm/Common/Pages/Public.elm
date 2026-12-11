@@ -11,7 +11,8 @@ module Common.Pages.Public exposing
 
 {-| Public: the feature router for everything before signing in —
 log in, sign up and its confirmation, the forgotten password and its
-confirmation, the page after logging out, and the OpenID callback.
+confirmation, the page after logging out, the OpenID callback, and the link in
+an invitation to a project.
 
 Public pages render their own frame, because the public template owns the
 page's `main` and its title, and only the page knows its title: a form or a
@@ -28,6 +29,7 @@ import Common.Pages.Public.ForgottenPasswordConfirmation as ForgottenPasswordCon
 import Common.Pages.Public.Login as Login
 import Common.Pages.Public.LogoutSuccessful as LogoutSuccessful
 import Common.Pages.Public.OpenIdCallback as OpenIdCallback
+import Common.Pages.Public.ProjectInvitation as ProjectInvitation
 import Common.Pages.Public.Routes as PublicRoutes
 import Common.Pages.Public.Signup as Signup
 import Common.Pages.Public.SignupConfirmation as SignupConfirmation
@@ -42,6 +44,7 @@ type alias Model =
     , loginModel : Login.Model
     , signupModel : Signup.Model
     , signupConfirmationModel : SignupConfirmation.Model
+    , projectInvitationModel : ProjectInvitation.Model
     }
 
 
@@ -52,6 +55,7 @@ type Msg
     | LoginMsg Login.Msg
     | SignupMsg Signup.Msg
     | SignupConfirmationMsg SignupConfirmation.Msg
+    | ProjectInvitationMsg ProjectInvitation.Msg
 
 
 initialModel : AppState -> Model
@@ -60,8 +64,9 @@ initialModel appState =
     , forgottenPasswordModel = ForgottenPassword.initialModel
     , forgottenPasswordConfirmationModel = ForgottenPasswordConfirmation.initialModel appState "" ""
     , loginModel = Login.initialModel Nothing
-    , signupModel = Signup.initialModel appState
+    , signupModel = Signup.initialModel appState Nothing
     , signupConfirmationModel = SignupConfirmation.initialModel
+    , projectInvitationModel = ProjectInvitation.initialModel ""
     }
 
 
@@ -91,8 +96,15 @@ init appState model route =
         PublicRoutes.LogoutSuccessful ->
             ( model, LogoutSuccessful.init appState )
 
-        PublicRoutes.SignupRoute ->
-            ( { model | signupModel = Signup.initialModel appState }, Cmd.none )
+        PublicRoutes.SignupRoute mbInvitation ->
+            ( { model | signupModel = Signup.initialModel appState mbInvitation }, Cmd.none )
+
+        PublicRoutes.ProjectInvitationRoute hash ->
+            let
+                ( projectInvitationModel, cmd ) =
+                    ProjectInvitation.init appState hash
+            in
+            ( { model | projectInvitationModel = projectInvitationModel }, Cmd.map ProjectInvitationMsg cmd )
 
         PublicRoutes.SignupConfirmationRoute userId hash ->
             let
@@ -146,6 +158,13 @@ update cfg appState msg model =
                     ( { model | signupConfirmationModel = SignupConfirmation.update appState subMsg model.signupConfirmationModel }
                     , Cmd.none
                     )
+
+                ProjectInvitationMsg subMsg ->
+                    let
+                        ( subModel, subCmd ) =
+                            ProjectInvitation.update (UpdateConfig.map ProjectInvitationMsg cfg) appState subMsg model.projectInvitationModel
+                    in
+                    ( { model | projectInvitationModel = subModel }, subCmd )
     in
     ( appState.seed, newModel, cmd )
 
@@ -165,7 +184,7 @@ subscriptions appState route model =
         PublicRoutes.LoginRoute _ ->
             Sub.map LoginMsg (Login.subscriptions appState model.loginModel)
 
-        PublicRoutes.SignupRoute ->
+        PublicRoutes.SignupRoute _ ->
             Sub.map SignupMsg (Signup.subscriptions appState model.signupModel)
 
         _ ->
@@ -190,8 +209,11 @@ view appState route model =
         PublicRoutes.LogoutSuccessful ->
             LogoutSuccessful.view appState
 
-        PublicRoutes.SignupRoute ->
+        PublicRoutes.SignupRoute _ ->
             Html.map SignupMsg (Signup.view appState model.signupModel)
+
+        PublicRoutes.ProjectInvitationRoute _ ->
+            Html.map ProjectInvitationMsg (ProjectInvitation.view appState model.projectInvitationModel)
 
         PublicRoutes.SignupConfirmationRoute _ _ ->
             Html.map SignupConfirmationMsg (SignupConfirmation.view appState model.signupConfirmationModel)

@@ -97,7 +97,9 @@ module Common.Routes exposing
     , publicHome
     , publicLogin
     , publicLogoutSuccessful
+    , publicProjectInvitation
     , publicSignup
+    , publicSignupWithInvitation
     , routeIfAllowed
     , settingsAuthentication
     , settingsDefault
@@ -925,7 +927,19 @@ publicLogin originalUrl =
 
 publicSignup : Route
 publicSignup =
-    PublicRoute Common.Pages.Public.Routes.SignupRoute
+    PublicRoute (Common.Pages.Public.Routes.SignupRoute Nothing)
+
+
+{-| Sign up through an invitation, which the new account then takes up.
+-}
+publicSignupWithInvitation : String -> Uuid -> Route
+publicSignupWithInvitation hash projectUuid =
+    PublicRoute (Common.Pages.Public.Routes.SignupRoute (Just { hash = hash, projectUuid = projectUuid }))
+
+
+publicProjectInvitation : String -> Route
+publicProjectInvitation hash =
+    PublicRoute (Common.Pages.Public.Routes.ProjectInvitationRoute hash)
 
 
 publicLogoutSuccessful : Route

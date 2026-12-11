@@ -63,6 +63,7 @@ module Common.Data.Feature exposing
     , projectDocumentSubmit
     , projectDocumentsView
     , projectFiles
+    , projectInvitations
     , projectMetrics
     , projectPreview
     , projectSettings
@@ -376,6 +377,14 @@ newsModal appState =
 projectsView : AppStateLike a -> Bool
 projectsView =
     always True
+
+
+{-| People without an account may be invited to a project by email: the
+organization's setting, or the workspace's where it overrides it.
+-}
+projectInvitations : AppStateLike a -> Bool
+projectInvitations appState =
+    appState.config.project.projectSharing.invitationsEnabled
 
 
 {-| Somebody can start a project one way or the other: what decides whether

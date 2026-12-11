@@ -11,6 +11,7 @@ module Common.Api.Projects exposing
     , getEvent
     , getEvents
     , getFiles
+    , getInvitations
     , getList
     , getPreview
     , getProjectTagsSuggestions
@@ -23,6 +24,7 @@ module Common.Api.Projects exposing
     , post
     , postEventsBatch
     , postFromTemplate
+    , postInvitationResend
     , postPrefill
     , postRevert
     , postVersion
@@ -44,6 +46,7 @@ import Common.Api.Models.ProjectDetail.CommentThread as CommentThread exposing (
 import Common.Api.Models.ProjectDetail.ProjectEvent as ProjectEvent exposing (ProjectEvent)
 import Common.Api.Models.ProjectDetailWrapper as ProjectDetailWrapper exposing (ProjectDetailWrapper)
 import Common.Api.Models.ProjectFile as ProjectFile exposing (ProjectFile)
+import Common.Api.Models.ProjectInvitation as ProjectInvitation exposing (ProjectInvitation)
 import Common.Api.Models.ProjectPrefill as ProjectPrefill exposing (ProjectPrefill)
 import Common.Api.Models.ProjectPreview as ProjectPreview exposing (ProjectPreview)
 import Common.Api.Models.ProjectQuestionnaire as ProjectQuestionnaire exposing (ProjectQuestionnaire)
@@ -115,6 +118,21 @@ createListExtraParams filters =
 get : Context ctx -> Uuid -> ToMsg ProjectCommon msg -> Cmd msg
 get appState uuid =
     Request.get (Context.toServerInfo appState) ("/projects/" ++ Uuid.toString uuid) ProjectCommon.decoder
+
+
+{-| The invitations of a project nobody has used yet. They come only with the
+project's detail, and only to its owners: anyone else gets none.
+-}
+getInvitations : Context ctx -> Uuid -> ToMsg (List ProjectInvitation) msg -> Cmd msg
+getInvitations appState uuid =
+    Request.get (Context.toServerInfo appState) ("/projects/" ++ Uuid.toString uuid) (D.field "invitations" (D.list ProjectInvitation.decoder))
+
+
+{-| Sends the invitation again, with a new link and a new expiry.
+-}
+postInvitationResend : Context ctx -> Uuid -> Uuid -> ToMsg () msg -> Cmd msg
+postInvitationResend appState projectUuid invitationUuid =
+    Request.postEmpty (Context.toServerInfo appState) ("/projects/" ++ Uuid.toString projectUuid ++ "/invitations/" ++ Uuid.toString invitationUuid ++ "/resend")
 
 
 getQuestionnaire : Context ctx -> Uuid -> ToMsg (ProjectDetailWrapper ProjectQuestionnaire) msg -> Cmd msg
