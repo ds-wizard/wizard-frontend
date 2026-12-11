@@ -250,6 +250,44 @@ ui-markdown-editor {
     color: var(--ui-text-muted);
   }
 
+  // Tables as prose draws them (_prose.scss), so the editor shows what will be
+  // rendered. The table is its own scroll box, as there: a wide one scrolls
+  // sideways inside the field rather than widening it.
+  table {
+    display: block;
+    inline-size: max-content;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: var(--ui-text-body-sm);
+    line-height: var(--ui-leading-normal);
+  }
+
+  th,
+  td {
+    padding-block: var(--ui-space-3);
+    padding-inline: var(--ui-space-4);
+    border: 1px solid var(--ui-border-subtle);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  th {
+    font-weight: var(--ui-weight-semibold);
+  }
+
+  // The same rows as prose stripes. The editor puts the header row in the
+  // body with the rest, first, so the second, fourth… row after it is the
+  // third, fifth… child.
+  tr:nth-child(2n + 3) {
+    background: var(--ui-frame);
+  }
+
+  // Cells selected together, by dragging across them.
+  .selectedCell {
+    background: var(--ui-brand-subtle);
+  }
+
   // The editor's images are inline content (markdown-editor.js), laid out as
   // prose lays them out, so the editor shows what will be rendered.
   img {

@@ -25,6 +25,7 @@ const { Link } = require('@tiptap/extension-link')
 const { Image } = require('@tiptap/extension-image')
 const { Paragraph } = require('@tiptap/extension-paragraph')
 const { Heading } = require('@tiptap/extension-heading')
+const { Table, TableRow, TableHeader, TableCell, renderTableToMarkdown } = require('@tiptap/extension-table')
 
 // Images in markdown are inline content, as they are where the markdown is
 // rendered: several on one line are one paragraph and sit side by side. As
@@ -53,6 +54,77 @@ const AnyLevelHeading = Heading.extend({
     }
 })
 
+// Tables have no button in the toolbar, but the markdown may hold them.
+// Without the extension the formatted view showed nothing of a table, and the
+// first edit there wrote the markdown back without it.
+//
+// The table writes itself with a blank line before and after, on top of the
+// one that already separates blocks, so a table that began the text would come
+// back after an empty line; here it is written as only its rows.
+//
+// A cell in markdown is one line of inline content. The table writes a second
+// block or a break in a cell as `<br>`, which the pages that render the
+// markdown reject as HTML, and which the editor reads back as the text "<br>".
+// So a cell here holds a single paragraph, Enter does nothing in it, and
+// anything that still arrives with more — pasted, say — is written joined by
+// spaces.
+const MarkdownTable = Table.extend({
+    renderMarkdown(node, helpers) {
+        return renderTableToMarkdown(flattenTableCells(node), helpers).trim()
+    }
+})
+
+function flattenTableCells(table) {
+    return Object.assign({}, table, {
+        content: (table.content || []).map((row) =>
+            Object.assign({}, row, {
+                content: (row.content || []).map((cell) =>
+                    Object.assign({}, cell, { content: [{ type: 'paragraph', content: cellInline(cell) }] })
+                )
+            })
+        )
+    })
+}
+
+// Everything inline a cell holds, its blocks and breaks turned into spaces.
+function cellInline(node) {
+    const inline = []
+    const space = () => inline.push({ type: 'text', text: ' ' })
+
+    const collect = (current) => {
+        if (current.type === 'hardBreak') {
+            space()
+        } else if (current.type === 'text') {
+            inline.push(Object.assign({}, current, { text: current.text.replace(/\s*\n\s*/g, ' ') }))
+        } else if (Array.isArray(current.content)) {
+            current.content.forEach((child, index) => {
+                if (index > 0 && !isInline(child)) space()
+                collect(child)
+            })
+        } else if (current.type !== 'paragraph') {
+            inline.push(current)
+        }
+    }
+
+    collect(node)
+    return inline
+}
+
+function isInline(node) {
+    return node.type === 'text' || node.type === 'hardBreak' || node.type === 'image'
+}
+
+// Enter would split the cell's paragraph, and Shift+Enter or Mod+Enter break
+// its line; neither can be written in a markdown cell, so in a cell they do
+// nothing.
+function cellKeys() {
+    const stay = () => this.editor.isActive('tableCell') || this.editor.isActive('tableHeader')
+    return { Enter: stay, 'Shift-Enter': stay, 'Mod-Enter': stay }
+}
+
+const MarkdownTableCell = TableCell.extend({ content: 'paragraph', priority: 1000, addKeyboardShortcuts: cellKeys })
+const MarkdownTableHeader = TableHeader.extend({ content: 'paragraph', priority: 1000, addKeyboardShortcuts: cellKeys })
+
 // The editor's extensions, for the editor and for the tests that read and
 // write markdown with them.
 const extensions = () => [
@@ -61,6 +133,10 @@ const extensions = () => [
     ImageParagraph,
     Link.configure({ openOnClick: false }),
     Image.configure({ inline: true }),
+    MarkdownTable.configure({ resizable: false }),
+    TableRow,
+    MarkdownTableHeader,
+    MarkdownTableCell,
     Markdown
 ]
 
