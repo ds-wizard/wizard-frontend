@@ -1361,7 +1361,7 @@ viewFilter appState cfg state filter =
             viewSearchFilter appState cfg state filterId filterCfg
 
         CustomFilter filterId filterCfg ->
-            filterMenu cfg state filterId filterCfg.name filterCfg.value filterCfg.active filterCfg.items
+            filterMenu cfg state filterId filterCfg.name (Maybe.map (\value -> ( value, 0 )) filterCfg.value) filterCfg.active filterCfg.items
 
 
 {-| "Clear filter" at the foot of a filter that is on: the filter's value and
@@ -1384,7 +1384,10 @@ clearItems appState cfg state filterId =
         []
 
 
-filterMenu : Chrome c a msg -> State a -> String -> String -> Maybe String -> Bool -> List (Menu.Item msg) -> Html msg
+{-| `value` is what the button names and how many more values it does not
+(`summary`).
+-}
+filterMenu : Chrome c a msg -> State a -> String -> String -> Maybe ( String, Int ) -> Bool -> List (Menu.Item msg) -> Html msg
 filterMenu cfg state filterId name value active menuItems =
     let
         menuId =
@@ -1393,7 +1396,8 @@ filterMenu cfg state filterId name value active menuItems =
     FilterMenu.toHtml
         { id = menuId
         , name = name
-        , value = value
+        , value = Maybe.map Tuple.first value
+        , more = Maybe.unwrap 0 Tuple.second value
         , active = active
         , items = menuItems
 
@@ -1429,7 +1433,7 @@ viewSingleFilter appState cfg state filterId filterCfg =
         state
         filterId
         filterCfg.name
-        (Maybe.map Tuple.second selected)
+        (Maybe.map (\( _, label ) -> ( label, 0 )) selected)
         (Maybe.isJust selected)
         (optionItems ++ clearItems appState cfg state filterId)
 
@@ -1465,27 +1469,18 @@ viewMultiFilter appState cfg state filterId filterCfg =
 
 
 {-| The button's words for several values: as many names as fit, and a count of
-the rest.
+the rest, which `Ui.FilterMenu` keeps visible however long the names are.
 -}
-summary : Int -> List String -> Maybe String
+summary : Int -> List String -> Maybe ( String, Int )
 summary maxVisible labels =
     case labels of
         [] ->
             Nothing
 
         _ ->
-            let
-                rest =
-                    List.length labels - maxVisible
-            in
             Just
-                (String.join ", " (List.take maxVisible labels)
-                    ++ (if rest > 0 then
-                            " +" ++ String.fromInt rest
-
-                        else
-                            ""
-                       )
+                ( String.join ", " (List.take maxVisible labels)
+                , max 0 (List.length labels - maxVisible)
                 )
 
 
