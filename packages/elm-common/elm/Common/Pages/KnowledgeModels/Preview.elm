@@ -192,7 +192,7 @@ update cfg appState msg model =
 
                 ( Err error, _ ) ->
                     ( appState.seed
-                    , { model | creatingProject = ApiError.toActionResult appState (gettext "Questionnaire could not be created." appState.locale) error }
+                    , { model | creatingProject = ApiError.toActionResult appState (gettext "Project could not be created." appState.locale) error }
                     , RequestHelpers.getResultCmd cfg.logoutMsg result
                     )
 
@@ -202,8 +202,9 @@ update cfg appState msg model =
                     ( appState.seed, model, Routes.navigate appState (Routes.projectsDetail projectUuid) )
 
                 Err error ->
+                    -- The project is there; only the preview's answers are not.
                     ( appState.seed
-                    , { model | creatingProject = ApiError.toActionResult appState (gettext "Questionnaire could not be saved." appState.locale) error }
+                    , { model | creatingProject = ApiError.toActionResult appState (gettext "The project was created, but its answers could not be saved." appState.locale) error }
                     , RequestHelpers.getResultCmd cfg.logoutMsg result
                     )
 
