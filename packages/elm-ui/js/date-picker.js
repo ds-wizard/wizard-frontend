@@ -134,6 +134,13 @@ function placeAgainOnceSettled(dialog, place) {
     settled(dialog).then(place)
 }
 
+// Attributes the visible input carries, whatever the mode. The browser's list
+// of entries once typed into a field of the same name opens under the input,
+// right where the calendar does, and covers its days. Set on the input
+// flatpickr shows, because the alternate one it makes copies nothing from the
+// first.
+const INPUT_ATTRIBUTES = { autocomplete: 'off' }
+
 function placeholderFor(mode) {
     return (MODES[mode] || MODES.date).placeholder
 }
@@ -205,7 +212,7 @@ function define() {
 
             this.innerHTML =
                 '<span class="ui-date-picker__field">' +
-                '<input type="text" class="ui-input ui-date-picker__input" data-input>' +
+                '<input type="text" class="ui-input ui-date-picker__input" autocomplete="off" data-input>' +
                 '<span class="ui-date-picker__icon" aria-hidden="true"></span>' +
                 '<button type="button" class="ui-date-picker__clear" data-clear hidden></button>' +
                 '</span>'
@@ -534,6 +541,8 @@ function define() {
             const mode = this.getAttribute('mode') || 'date'
             input.placeholder = this.getAttribute('placeholder') || placeholderFor(mode)
 
+            for (const name of Object.keys(INPUT_ATTRIBUTES)) input.setAttribute(name, INPUT_ATTRIBUTES[name])
+
             input.classList.add('ui-input', 'ui-date-picker__input')
             input.classList.toggle('is-invalid', this.hasAttribute('invalid'))
 
@@ -577,4 +586,4 @@ if (typeof customElements !== 'undefined' && typeof HTMLElement !== 'undefined')
     define()
 }
 
-module.exports = { MODES, calendarHost, calendarOffset, calendarPlacement, optionsFor, placeAgainOnceSettled, placeholderFor, wordsFrom }
+module.exports = { INPUT_ATTRIBUTES, MODES, calendarHost, calendarOffset, calendarPlacement, optionsFor, placeAgainOnceSettled, placeholderFor, wordsFrom }
