@@ -68,6 +68,6 @@ toQuestion uuid data =
         , expertUuids = []
         , annotations = data.annotations
         }
-        { valueType = QuestionValueType.StringQuestionValueType
+        { valueType = data.valueType
         , validations = data.validations
         }
