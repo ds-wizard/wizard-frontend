@@ -29,6 +29,15 @@
 // first, and keeps it. The shortcut presses the primary action, so a form is
 // submitted as the button submits it, and it goes no further than the dialog:
 // a page under it with a shortcut of its own is not saved as well.
+//
+// A click on the backdrop closes the dialog only when the press began on the
+// backdrop too, and nothing of the dialog's own was open over it. A calendar
+// in the top layer reaches past the dialog's edge: a click just beside it lands
+// on the backdrop, and so does a press on one of its days released just
+// outside it (the click goes to what the press and the release have in common,
+// which is the dialog). Either closed the dialog and lost what was typed in
+// it. The calendar has closed itself by the time the click arrives — it closes
+// on the press — so whether it was open is read on the press.
 
 // The footer's primary action: the confirm, the submit, the dangerous one.
 const PRIMARY = '.ui-dialog__footer :is(.ui-button--primary, .ui-button--danger)'
@@ -39,6 +48,25 @@ const OWN_ENTER = 'a[href], button, input, select, textarea, summary, [contented
 // What makes a dialog a form. A read-only input is something to copy, not to
 // fill in.
 const FIELD = 'form, input:not([type="hidden"]):not([readonly]), select, textarea:not([readonly]), [contenteditable=""], [contenteditable="true"], ui-code-editor, ui-markdown-editor, ui-date-picker'
+
+// What is open over the dialog and is closed by a click outside it, before the
+// dialog is: a date field's calendar (packages/elm-ui/js/date-picker.js).
+const OPEN_POPUP = '.flatpickr-calendar.open'
+
+// What a press on the dialog tells the click that follows it.
+function pressOn(dialog, target) {
+    return {
+        onBackdrop: target === dialog,
+        popupOpen: Boolean(dialog.querySelector(OPEN_POPUP))
+    }
+}
+
+// Whether a click closes the dialog: on the backdrop, after a press that began
+// there while nothing was open over it. A click with no press before it (one
+// made by a script) is not a click on the backdrop.
+function closesOnClick(press, onBackdrop) {
+    return Boolean(onBackdrop && press && press.onBackdrop && !press.popupOpen)
+}
 
 // Which modifier the shortcut takes depends on the platform: metaKey is Cmd on
 // a Mac and the Windows key elsewhere. navigator.platform is deprecated but
@@ -60,127 +88,147 @@ function isSubmitShortcut(event) {
 // the topmost dialog, as though it had been pressed in it.
 const openDialogs = []
 
-document.addEventListener('keydown', (event) => {
-    const top = openDialogs[openDialogs.length - 1]
-    const dialog = top && top._dialog
-    if (!dialog || dialog.contains(event.target)) return
-    if (event.target !== document.body && event.target !== document.documentElement) return
-    top._onKeydown(event)
-})
+// Defined inside a function so that the module can be required where there is
+// no DOM, for its tests.
+function define() {
+    document.addEventListener('keydown', (event) => {
+        const top = openDialogs[openDialogs.length - 1]
+        const dialog = top && top._dialog
+        if (!dialog || dialog.contains(event.target)) return
+        if (event.target !== document.body && event.target !== document.documentElement) return
+        top._onKeydown(event)
+    })
 
-function primaryAction(dialog) {
-    const buttons = dialog.querySelectorAll(PRIMARY)
-    return buttons.length ? buttons[buttons.length - 1] : null
-}
-
-class UiDialog extends HTMLElement {
-    static get observedAttributes() {
-        return ['open']
+    function primaryAction(dialog) {
+        const buttons = dialog.querySelectorAll(PRIMARY)
+        return buttons.length ? buttons[buttons.length - 1] : null
     }
 
-    // Looked up each time, not kept: the view owns the dialog.
-    get _dialog() {
-        for (const child of this.children) {
-            if (child.localName === 'dialog') return child
+    class UiDialog extends HTMLElement {
+        static get observedAttributes() {
+            return ['open']
         }
-        return null
-    }
 
-    connectedCallback() {
-        if (!this._connected) {
-            this._connected = true
-
-            // Escape is handled by the browser; we only forward the outcome so Elm
-            // can update its own model rather than the DOM drifting out of sync.
-            // `close` does not bubble, so it is caught on its way down.
-            this._onClose = (event) => {
-                if (event.target !== this._dialog) return
-                this._forget()
-                this.dispatchEvent(new CustomEvent('dialogClose', {bubbles: true}))
+        // Looked up each time, not kept: the view owns the dialog.
+        get _dialog() {
+            for (const child of this.children) {
+                if (child.localName === 'dialog') return child
             }
-            this.addEventListener('close', this._onClose, true)
+            return null
+        }
 
-            // Clicking the backdrop closes, matching every other dialog on the web.
-            this._onClick = (event) => {
-                const dialog = this._dialog
-                if (dialog && event.target === dialog) dialog.close()
-            }
-            this.addEventListener('click', this._onClick)
+        connectedCallback() {
+            if (!this._connected) {
+                this._connected = true
 
-            this._onKeydown = (event) => {
-                const dialog = this._dialog
-                if (!dialog || event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return
+                // Escape is handled by the browser; we only forward the outcome so Elm
+                // can update its own model rather than the DOM drifting out of sync.
+                // `close` does not bubble, so it is caught on its way down.
+                this._onClose = (event) => {
+                    if (event.target !== this._dialog) return
+                    this._forget()
+                    this.dispatchEvent(new CustomEvent('dialogClose', {bubbles: true}))
+                }
+                this.addEventListener('close', this._onClose, true)
 
-                const target = event.target
-                const primary = primaryAction(dialog)
+                // Clicking the backdrop closes, matching every other dialog on the web.
+                // Capture, so the press is read before anything in the dialog — the
+                // calendar closing itself — has answered it.
+                this._onPointerDown = (event) => {
+                    const dialog = this._dialog
+                    this._press = dialog ? pressOn(dialog, event.target) : null
+                }
+                this.addEventListener('pointerdown', this._onPointerDown, true)
 
-                if (isSubmitShortcut(event)) {
+                this._onClick = (event) => {
+                    const dialog = this._dialog
+                    const press = this._press
+                    this._press = null
+                    if (dialog && closesOnClick(press, event.target === dialog)) dialog.close()
+                }
+                this.addEventListener('click', this._onClick)
+
+                this._onKeydown = (event) => {
+                    const dialog = this._dialog
+                    if (!dialog || event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return
+
+                    const target = event.target
+                    const primary = primaryAction(dialog)
+
+                    if (isSubmitShortcut(event)) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (primary && !primary.disabled) primary.click()
+                        return
+                    }
+                    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+
+                    if (dialog.querySelector(FIELD)) {
+                        if (target.tagName === 'INPUT') event.preventDefault()
+                        return
+                    }
+                    if (target !== dialog && target.closest(OWN_ENTER)) return
+                    if (!primary || primary.disabled) return
+
                     event.preventDefault()
-                    event.stopPropagation()
-                    if (primary && !primary.disabled) primary.click()
-                    return
+                    primary.click()
                 }
-                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-
-                if (dialog.querySelector(FIELD)) {
-                    if (target.tagName === 'INPUT') event.preventDefault()
-                    return
-                }
-                if (target !== dialog && target.closest(OWN_ENTER)) return
-                if (!primary || primary.disabled) return
-
-                event.preventDefault()
-                primary.click()
+                this.addEventListener('keydown', this._onKeydown)
             }
-            this.addEventListener('keydown', this._onKeydown)
+
+            this._sync()
         }
 
-        this._sync()
-    }
-
-    disconnectedCallback() {
-        this._forget()
-    }
-
-    attributeChangedCallback() {
-        this._sync()
-    }
-
-    _forget() {
-        const index = openDialogs.indexOf(this)
-        if (index !== -1) openDialogs.splice(index, 1)
-    }
-
-    _focusPrimary() {
-        // Only when the browser's choice fell on the footer: a field, an
-        // autofocus or anything else before it is where the dialog wants to
-        // start.
-        const focused = document.activeElement
-        if (!focused || !this._dialog.contains(focused) || !focused.closest('.ui-dialog__footer')) return
-
-        const primary = primaryAction(this._dialog)
-        if (primary && primary !== focused && !primary.disabled) primary.focus()
-    }
-
-    _sync() {
-        const dialog = this._dialog
-        if (!this.isConnected || !dialog) return
-
-        const shouldBeOpen = this.hasAttribute('open')
-
-        if (shouldBeOpen && !dialog.open) {
-            // showModal, not show: only the modal form makes the background
-            // inert and puts the dialog in the top layer.
-            dialog.showModal()
-            openDialogs.push(this)
-            this._focusPrimary()
-        } else if (!shouldBeOpen && dialog.open) {
+        disconnectedCallback() {
             this._forget()
-            dialog.close()
         }
+
+        attributeChangedCallback() {
+            this._sync()
+        }
+
+        _forget() {
+            const index = openDialogs.indexOf(this)
+            if (index !== -1) openDialogs.splice(index, 1)
+        }
+
+        _focusPrimary() {
+            // Only when the browser's choice fell on the footer: a field, an
+            // autofocus or anything else before it is where the dialog wants to
+            // start.
+            const focused = document.activeElement
+            if (!focused || !this._dialog.contains(focused) || !focused.closest('.ui-dialog__footer')) return
+
+            const primary = primaryAction(this._dialog)
+            if (primary && primary !== focused && !primary.disabled) primary.focus()
+        }
+
+        _sync() {
+            const dialog = this._dialog
+            if (!this.isConnected || !dialog) return
+
+            const shouldBeOpen = this.hasAttribute('open')
+
+            if (shouldBeOpen && !dialog.open) {
+                // showModal, not show: only the modal form makes the background
+                // inert and puts the dialog in the top layer.
+                dialog.showModal()
+                openDialogs.push(this)
+                this._focusPrimary()
+            } else if (!shouldBeOpen && dialog.open) {
+                this._forget()
+                dialog.close()
+            }
+        }
+    }
+
+    if (!customElements.get('ui-dialog')) {
+        customElements.define('ui-dialog', UiDialog)
     }
 }
 
-if (!customElements.get('ui-dialog')) {
-    customElements.define('ui-dialog', UiDialog)
+if (typeof customElements !== 'undefined' && typeof HTMLElement !== 'undefined') {
+    define()
 }
+
+module.exports = { OPEN_POPUP, closesOnClick, pressOn }
