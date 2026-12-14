@@ -63,5 +63,5 @@ toQuestion uuid data =
         , expertUuids = []
         , annotations = data.annotations
         }
-        { listQuestionUuid = Nothing
+        { listQuestionUuid = data.listQuestionUuid
         }

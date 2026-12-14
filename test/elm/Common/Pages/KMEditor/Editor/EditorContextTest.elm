@@ -15,6 +15,7 @@ import Common.Api.Models.Event.EventField as EventField
 import Common.Api.Models.KnowledgeModel as KnowledgeModel exposing (KnowledgeModel)
 import Common.Api.Models.KnowledgeModel.Phase exposing (Phase)
 import Common.Api.Models.KnowledgeModel.Question as Question
+import Common.Api.Models.KnowledgeModel.Question.QuestionValueType as QuestionValueType
 import Common.Api.Models.KnowledgeModelEditor.KnowledgeModelEditorState exposing (KnowledgeModelEditorState(..))
 import Common.Api.Models.KnowledgeModelEditorDetail exposing (KnowledgeModelEditorDetail)
 import Common.Api.Models.ProjectDetail.Reply exposing (Reply)
@@ -456,6 +457,87 @@ suite =
                     EditorContext.isEmptyIntegrationEditor "i1"
                         (EditorContext.removeEmptyIntegrationEditor "i1" (context [ addIntegration "i1" ]))
                         |> Expect.equal False
+            ]
+        , describe "a question added with its type's settings"
+            [ test "an integration question keeps its integration and variables" <|
+                \_ ->
+                    let
+                        question =
+                            KnowledgeModel.getQuestion "q1"
+                                (EditorContext.getFilteredKM
+                                    (context
+                                        [ addChapter "ch1" "First"
+                                        , event "ch1"
+                                            "q1"
+                                            (AddQuestionEvent
+                                                (AddQuestionEventData.AddQuestionIntegrationEvent
+                                                    { title = "Question"
+                                                    , text = Nothing
+                                                    , requiredPhaseUuid = Nothing
+                                                    , prefill = Nothing
+                                                    , tagUuids = []
+                                                    , integrationUuid = "i1"
+                                                    , variables = Dict.singleton "domain" "example"
+                                                    , annotations = []
+                                                    }
+                                                )
+                                            )
+                                        ]
+                                    )
+                                )
+                    in
+                    Expect.equal
+                        ( Maybe.andThen Question.getIntegrationUuid question
+                        , Maybe.andThen Question.getVariables question
+                        )
+                        ( Just "i1", Just (Dict.singleton "domain" "example") )
+            , test "an item select question keeps the list it selects from" <|
+                \_ ->
+                    KnowledgeModel.getQuestion "q1"
+                        (context
+                            [ addChapter "ch1" "First"
+                            , event "ch1"
+                                "q1"
+                                (AddQuestionEvent
+                                    (AddQuestionEventData.AddQuestionItemSelectEvent
+                                        { title = "Question"
+                                        , text = Nothing
+                                        , requiredPhaseUuid = Nothing
+                                        , prefill = Nothing
+                                        , tagUuids = []
+                                        , listQuestionUuid = Just "list"
+                                        , annotations = []
+                                        }
+                                    )
+                                )
+                            ]
+                        ).kmEditor.knowledgeModel
+                        |> Maybe.andThen Question.getListQuestionUuid
+                        |> Expect.equal (Just "list")
+            , test "a value question keeps its value type" <|
+                \_ ->
+                    KnowledgeModel.getQuestion "q1"
+                        (context
+                            [ addChapter "ch1" "First"
+                            , event "ch1"
+                                "q1"
+                                (AddQuestionEvent
+                                    (AddQuestionEventData.AddQuestionValueEvent
+                                        { title = "Question"
+                                        , text = Nothing
+                                        , requiredPhaseUuid = Nothing
+                                        , prefill = Nothing
+                                        , tagUuids = []
+                                        , valueType = QuestionValueType.NumberQuestionValueType
+                                        , validations = []
+                                        , annotations = []
+                                        }
+                                    )
+                                )
+                            ]
+                        ).kmEditor.knowledgeModel
+                        |> Maybe.andThen Question.getValueType
+                        |> Expect.equal (Just QuestionValueType.NumberQuestionValueType)
             ]
         , describe "phases"
             [ test "every phase is there until one is deleted" <|

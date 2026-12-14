@@ -67,6 +67,6 @@ toQuestion uuid data =
         , expertUuids = []
         , annotations = data.annotations
         }
-        { integrationUuid = ""
-        , variables = Dict.empty
+        { integrationUuid = data.integrationUuid
+        , variables = data.variables
         }
