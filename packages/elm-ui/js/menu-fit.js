@@ -40,12 +40,22 @@
 // It is placed again when the dialog changes size — it is centered, so it moves
 // when it grows — and when a font arrives, which moves the field without
 // anything else saying so.
+//
+// A filter's trigger (`Ui.FilterMenu`) keeps the width it had when its menu
+// opened until the menu closes. Its label is the filter's value, and a filter
+// whose menu stays open while several values are chosen would otherwise grow
+// and shrink with every choice; the filters sit at the end of the toolbar, so
+// the trigger's start edge, and the menu under it, jumped sideways each time.
+// The value takes the ellipsis in the meantime; once the menu closes, the
+// trigger is as wide as its label again.
 
 const { isAnimating, settled } = require('./settle')
 
 const LIST = 'ui-menu__list'
 const OVER = 'ui-filter-menu--header'
 const POPUP = '.ui-dialog :is(.ui-combobox__popup, .ui-suggest__list)'
+const FILTER_TRIGGER = 'ui-filter-menu__trigger'
+const HELD = 'data-ui-held-width'
 const MARGIN = 16
 const MIN_HEIGHT = 160
 const MIN_LIST_HEIGHT = 96
@@ -171,6 +181,26 @@ function fit(list) {
     list.style.overflowY = height === null ? '' : 'auto'
 }
 
+// A filter's trigger held at its width while its menu is open, and let go
+// when it closes. Not a column's funnel in a table's header, which shows no
+// value and never changes width.
+function holdWidth(trigger) {
+    if (trigger.closest(`.${OVER}`)) return
+    const open = trigger.getAttribute('aria-expanded') === 'true'
+    const held = trigger.hasAttribute(HELD)
+    if (open && !held) {
+        trigger.style.inlineSize = `${trigger.getBoundingClientRect().width}px`
+        trigger.setAttribute(HELD, '')
+    } else if (!open && held) {
+        trigger.style.inlineSize = ''
+        trigger.removeAttribute(HELD)
+    }
+}
+
+function isFilterTrigger(node) {
+    return node.nodeType === Node.ELEMENT_NODE && node.classList.contains(FILTER_TRIGGER)
+}
+
 function placeAll() {
     document.querySelectorAll(`.${OVER} .${LIST}`).forEach(place)
     document.querySelectorAll(POPUP).forEach(placeInDialog)
@@ -205,16 +235,26 @@ function schedule() {
 
 if (typeof document !== 'undefined') {
     new MutationObserver((mutations) => {
+        // Before the new label is laid out: opening changes nothing on the
+        // button but `aria-expanded`, so its width is still the label's.
+        mutations
+            .filter((m) => m.attributeName === 'aria-expanded' && isFilterTrigger(m.target))
+            .forEach((m) => holdWidth(m.target))
         if (mutations.some(touchesMenu)) {
             // Before the list is painted where the browser put it.
             placeAll()
             schedule()
         }
-    }).observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']})
+    }).observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['hidden', 'aria-expanded'],
+    })
 
     window.addEventListener('resize', schedule)
     document.addEventListener('scroll', placeAll, {capture: true, passive: true})
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', schedule)
 }
 
-module.exports = {maxHeight, overLeft, opensAbove, placeAll, MARGIN, MIN_HEIGHT}
+module.exports = {maxHeight, overLeft, opensAbove, placeAll, holdWidth, MARGIN, MIN_HEIGHT}

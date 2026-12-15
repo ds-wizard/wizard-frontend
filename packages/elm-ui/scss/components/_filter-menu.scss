@@ -15,6 +15,14 @@
   // pushing the toolbar wider than its container; the whole value is still the
   // trigger's accessible name.
   max-inline-size: 16rem;
+
+  // Held at the width it opened with while its menu is open (js/menu-fit.js),
+  // so the menu under it stays put as values are chosen. A short name can
+  // leave less room than a value's count and the chevron need; they are cut
+  // at the pill's edge rather than spilling over it.
+  &[data-ui-held-width] {
+    overflow: hidden;
+  }
 }
 
 // The choices are names, values and a search field: wider than a menu of

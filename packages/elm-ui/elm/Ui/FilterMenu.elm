@@ -23,6 +23,11 @@ always last on the toolbar, stays end-aligned. A filter that still ends up at
 the end of a row opens towards the other edge instead (`Ui.Menu` turns a list
 that would stick out of the window), so it never adds a scrollbar.
 
+While its menu is open, the button keeps the width it opened with (`js/menu-fit.js`),
+the value taking the ellipsis: a multi-select filter stays open while values are
+chosen, and a button growing and shrinking with each of them moved the menu
+under it from side to side.
+
 `value` and `active` are separate because they are not always the same thing. A
 filter can hold a default that is not a restriction ("All versions"), and a
 multi-select filter decides for itself how many of its values fit in the label
