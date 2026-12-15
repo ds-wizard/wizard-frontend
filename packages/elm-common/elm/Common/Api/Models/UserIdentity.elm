@@ -2,6 +2,7 @@ module Common.Api.Models.UserIdentity exposing
     ( UserIdentity
     , compare
     , decoder
+    , providers
     , visibleIdentifier
     )
 
@@ -9,6 +10,7 @@ import Common.Api.Models.AuthServiceProviderButtonStyle as AuthServiceProviderBu
 import Json.Decode as D exposing (Decoder)
 import Json.Decode.Extra as D
 import Json.Decode.Pipeline as D
+import List.Extra as List
 import Time
 import Uuid exposing (Uuid)
 
@@ -48,3 +50,13 @@ compare i1 i2 =
 
     else
         Basics.compare i1.providerName i2.providerName
+
+
+{-| The providers the identities come from, each once, by name: a user may have
+several identities from one provider.
+-}
+providers : List UserIdentity -> List { name : String, style : AuthServiceProviderButtonStyle }
+providers =
+    List.sortWith compare
+        >> List.uniqueBy (.providerUuid >> Uuid.toString)
+        >> List.map (\identity -> { name = identity.providerName, style = identity.providerStyle })
