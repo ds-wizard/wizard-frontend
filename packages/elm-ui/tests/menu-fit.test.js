@@ -2,7 +2,7 @@
 // browser: the height a list is given for where it opens.
 
 const assert = require('assert')
-const { maxHeight, overLeft, opensAbove, placeAll, MARGIN, MIN_HEIGHT } = require('../js/menu-fit')
+const { maxHeight, overLeft, opensAbove, placeAll, holdWidth, MARGIN, MIN_HEIGHT } = require('../js/menu-fit')
 
 // A short menu is left as it is.
 assert.strictEqual(maxHeight(100, 200, 800), null)
@@ -36,6 +36,50 @@ assert.strictEqual(opensAbove(400, 300, 600), true)
 
 // ...else below, where its list scrolls.
 assert.strictEqual(opensAbove(400, 300, 200), false)
+
+// A filter's trigger, as wide as its label: `label` sets it, and the width it
+// is held at, once held, is what it measures.
+function filterTrigger({ header = false } = {}) {
+    const attributes = { 'aria-expanded': 'false' }
+    let labelWidth = 120
+    const trigger = {
+        style: {},
+        closest: (s) => (header && s === '.ui-filter-menu--header' ? {} : null),
+        getAttribute: (name) => (name in attributes ? attributes[name] : null),
+        hasAttribute: (name) => name in attributes,
+        setAttribute: (name, value) => { attributes[name] = value },
+        removeAttribute: (name) => { delete attributes[name] },
+        getBoundingClientRect: () => ({ width: trigger.style.inlineSize ? parseFloat(trigger.style.inlineSize) : labelWidth }),
+    }
+    return { trigger, label: (width) => { labelWidth = width }, set: (open) => { attributes['aria-expanded'] = String(open) } }
+}
+
+// A filter's trigger keeps the width it opened with while values are chosen,
+// so its menu does not move...
+{
+    const { trigger, label, set } = filterTrigger()
+    set(true)
+    holdWidth(trigger)
+    assert.strictEqual(trigger.style.inlineSize, '120px')
+    label(260)
+    holdWidth(trigger)
+    assert.strictEqual(trigger.getBoundingClientRect().width, 120)
+
+    // ...and is as wide as its label again once the menu closes.
+    set(false)
+    holdWidth(trigger)
+    assert.strictEqual(trigger.style.inlineSize, '')
+    assert.strictEqual(trigger.hasAttribute('data-ui-held-width'), false)
+    assert.strictEqual(trigger.getBoundingClientRect().width, 260)
+}
+
+// A column's funnel in a table's header is left alone.
+{
+    const { trigger, set } = filterTrigger({ header: true })
+    set(true)
+    holdWidth(trigger)
+    assert.strictEqual(trigger.style.inlineSize, undefined)
+}
 
 // A field's popup in a dialog is placed only once the dialog has stopped
 // animating: while it moves, it is what the popup is placed against, and a
