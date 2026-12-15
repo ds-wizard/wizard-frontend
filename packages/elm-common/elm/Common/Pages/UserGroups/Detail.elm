@@ -389,7 +389,7 @@ update cfg appState msg model =
                             , gravatarHash = user.gravatarHash
                             , imageUrl = user.imageUrl
                             , membershipType = model.addMembershipType
-                            , affiliation = Nothing
+                            , affiliation = user.affiliation
                             }
                     in
                     ( { model | adding = Loading }
