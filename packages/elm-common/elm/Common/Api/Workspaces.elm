@@ -26,7 +26,7 @@ getMembers appState uuid qs =
 
 
 {-| The members of a workspace as users to pick from, for giving one of them
-something inside it — a share of one of its projects. A member has no
+something inside it — a share of one of its projects — told apart by their
 affiliation.
 -}
 getMemberSuggestions : Context ctx -> Uuid -> PaginationQueryString -> ToMsg (Pagination UserSuggestion) msg -> Cmd msg
@@ -38,7 +38,7 @@ getMemberSuggestions appState uuid qs =
             , lastName = member.lastName
             , gravatarHash = member.gravatarHash
             , imageUrl = member.imageUrl
-            , affiliation = Nothing
+            , affiliation = member.affiliation
             }
     in
     Request.get (Context.toServerInfo appState)

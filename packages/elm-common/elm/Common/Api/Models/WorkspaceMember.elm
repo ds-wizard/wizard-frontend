@@ -8,7 +8,8 @@ module Common.Api.Models.WorkspaceMember exposing
 user sees in it. A member has a role in the workspace, which
 adds to what their organization role allows. The shape is the server's
 `WorkspaceMember`: the picture is the uploaded image or the Gravatar of
-`gravatarHash`, as for every user; there is no affiliation.
+`gravatarHash`, as for every user; the affiliation is the one in their
+profile, absent when they have none.
 -}
 
 import Json.Decode as D exposing (Decoder)
@@ -25,6 +26,7 @@ type alias WorkspaceMember =
     , email : String
     , imageUrl : Maybe String
     , gravatarHash : String
+    , affiliation : Maybe String
     , createdAt : Time.Posix
     , role : MemberRole
     }
@@ -45,6 +47,7 @@ decoder =
         |> D.required "email" D.string
         |> D.required "imageUrl" (D.maybe D.string)
         |> D.required "gravatarHash" D.string
+        |> D.optional "affiliation" (D.nullable D.string) Nothing
         |> D.required "createdAt" D.datetime
         |> D.required "role" roleDecoder
 
