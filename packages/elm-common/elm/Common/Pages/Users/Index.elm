@@ -351,15 +351,12 @@ roleBadge appState user =
     Badge.neutral (Role.localizedName appState.locale user.role)
 
 
-{-| The providers the user has connected an account from, each in its own
-colors, as the login screen shows them.
+{-| The providers the user has connected an account from, each once and in its
+own colors, as the login screen shows them.
 -}
 externalIdentities : User -> Html msg
 externalIdentities user =
-    user.externalIdentities
-        |> List.sortWith UserIdentity.compare
-        |> List.map (\identity -> { name = identity.providerName, style = identity.providerStyle })
-        |> ExternalLoginButton.badges
+    ExternalLoginButton.badges (UserIdentity.providers user.externalIdentities)
 
 
 email : User -> Html msg
