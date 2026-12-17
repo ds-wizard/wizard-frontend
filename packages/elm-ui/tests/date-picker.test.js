@@ -18,7 +18,7 @@
 //   dialog and cannot be clicked, which is a field that does not work at all.
 
 const assert = require('assert')
-const { INPUT_ATTRIBUTES, MODES, calendarHost, calendarOffset, calendarPlacement, optionsFor, placeAgainOnceSettled, placeholderFor, wordsFrom } = require('../js/date-picker')
+const { INPUT_ATTRIBUTES, MODES, calendarHost, calendarOffset, calendarPlacement, isPicker, optionsFor, placeAgainOnceSettled, placeholderFor, wordsFrom } = require('../js/date-picker')
 
 assert.deepStrictEqual(Object.keys(MODES).sort(), ['date', 'datetime', 'time'])
 
@@ -40,7 +40,16 @@ for (const mode of Object.keys(MODES)) {
     assert.strictEqual(optionsFor(mode).allowInput, true, `${mode} must be typeable`)
     assert.strictEqual(optionsFor(mode).wrap, true, `${mode} must use the element's own input`)
     assert.ok(placeholderFor(mode), `${mode} must say what it expects`)
+    // On a phone flatpickr would use the browser's native input and build no
+    // calendar, and the element's setup failed on every render.
+    assert.strictEqual(optionsFor(mode).disableMobile, true, `${mode} must be the same picker on a phone`)
 }
+
+// What flatpickr returns when its setup throws is an empty array, not a picker.
+assert.strictEqual(isPicker([]), false)
+assert.strictEqual(isPicker(null), false)
+assert.strictEqual(isPicker({}), false)
+assert.strictEqual(isPicker({ setDate: () => {} }), true)
 
 // The browser's saved entries would open over the calendar and hide its days.
 assert.strictEqual(INPUT_ATTRIBUTES.autocomplete, 'off')
