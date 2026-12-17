@@ -341,6 +341,21 @@ suite =
                                 ]
                     in
                     EditorContext.isReachable editorContext "a1" |> Expect.equal False
+            , test "what sits under a deleted entity counts as deleted, and nothing else does" <|
+                \_ ->
+                    let
+                        editorContext =
+                            context
+                                [ addChapter "ch1" "First"
+                                , addQuestion "ch1" "q1" "Question"
+                                , addAnswer "q1" "a1" "Yes"
+                                , addQuestion "a1" "f1" "Follow-up"
+                                , addQuestion "ch1" "q2" "Kept"
+                                , deleteQuestion "ch1" "q1"
+                                ]
+                    in
+                    List.map (\uuid -> EditorContext.isDeletedOrUnderDeleted uuid editorContext) [ "q1", "a1", "f1", "q2", "ch1", "" ]
+                        |> Expect.equal [ True, True, True, False, False, False ]
             ]
         , describe "where the editor is"
             [ test "an entity added locally becomes the active one" <|

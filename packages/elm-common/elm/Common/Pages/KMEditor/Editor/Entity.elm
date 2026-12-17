@@ -81,6 +81,7 @@ import Common.Pages.KMEditor.Editor.Integration as IntegrationForm
 import Common.Pages.KMEditor.Editor.Move as Move
 import Common.Pages.KMEditor.Editor.Prefill as PrefillRules
 import Common.Pages.KMEditor.Editor.QuestionEvent as QuestionEvent
+import Common.Pages.KMEditor.Editor.QuestionOptions as QuestionOptions
 import Common.Pages.KMEditor.Editor.Validations as Validations
 import Common.Pages.KMEditor.Editor.Widgets as Widgets
 import Dict
@@ -890,7 +891,7 @@ prefillPart config editorContext question =
                 else
                     case KnowledgeModel.getQuestion sourceUuid km of
                         Just source ->
-                            if isValid source && not (EditorContext.isDeleted sourceUuid editorContext) then
+                            if isValid source && not (EditorContext.isDeletedOrUnderDeleted sourceUuid editorContext) then
                                 Nothing
 
                             else
@@ -907,7 +908,7 @@ prefillPart config editorContext question =
                     , loose =
                         ( "", gettext "None" config.locale )
                             :: Maybe.unwrap [] (\title -> [ ( sourceUuid, title ) ]) invalidSource
-                    , groups = chapterQuestionOptions config editorContext isValid
+                    , groups = QuestionOptions.chapterQuestionOptions config.locale editorContext isValid
                     , onInput =
                         \value ->
                             if String.isEmpty value then
@@ -1310,15 +1311,25 @@ questionTypeFields config editorContext question =
                    )
 
         ItemSelectQuestion _ data ->
+            let
+                listQuestionUuid =
+                    Maybe.withDefault "" data.listQuestionUuid
+
+                invalidListQuestion =
+                    goneQuestion config editorContext listQuestionUuid
+            in
             [ Field.toHtml
                 (Widgets.selectWithGroups
                     { id = fieldId uuid "listQuestion"
                     , label = gettext "List Question" config.locale
-                    , value = Maybe.withDefault "" data.listQuestionUuid
-                    , loose = [ ( "", gettext "Choose a list question" config.locale ) ]
-                    , groups = chapterQuestionOptions config editorContext Question.isList
+                    , value = listQuestionUuid
+                    , loose =
+                        ( "", gettext "Choose a list question" config.locale )
+                            :: Maybe.unwrap [] (\title -> [ ( listQuestionUuid, title ) ]) invalidListQuestion
+                    , groups = QuestionOptions.chapterQuestionOptions config.locale editorContext Question.isList
                     , onInput = \value -> change (EditQuestionItemSelectEvent (setListQuestionUuid (toMaybe value) EditQuestionItemSelectEventData.init))
                     }
+                    |> Field.withWarning (Maybe.map (\_ -> gettext "This question has been deleted." config.locale) invalidListQuestion)
                     |> goTo config editorContext data.listQuestionUuid (gettext "Go to list question" config.locale)
                 )
             ]
@@ -1400,7 +1411,7 @@ goTo : Config msg -> EditorContext -> Maybe String -> String -> Field.Field msg 
 goTo config editorContext mbUuid label field =
     case mbUuid of
         Just uuid ->
-            if String.isEmpty uuid || EditorContext.isDeleted uuid editorContext then
+            if String.isEmpty uuid || EditorContext.isDeletedOrUnderDeleted uuid editorContext then
                 field
 
             else
@@ -1412,6 +1423,34 @@ goTo config editorContext mbUuid label field =
             field
 
 
+{-| What a field that points at a question shows for one that is gone —
+deleted, under something deleted, or not in the knowledge model at all: its
+title, or its uuid when there is nothing else. The field keeps it as its value,
+so it stays linked and can be seen and changed rather than read as empty.
+`Nothing` for no question chosen, or one that is still there.
+-}
+goneQuestion : Config msg -> EditorContext -> String -> Maybe String
+goneQuestion config editorContext questionUuid =
+    if String.isEmpty questionUuid then
+        Nothing
+
+    else
+        case KnowledgeModel.getQuestion questionUuid editorContext.kmEditor.knowledgeModel of
+            Just target ->
+                if EditorContext.isDeletedOrUnderDeleted questionUuid editorContext then
+                    if String.isEmpty (Question.getTitle target) then
+                        Just (gettext "Untitled question" config.locale)
+
+                    else
+                        Just (Question.getTitle target)
+
+                else
+                    Nothing
+
+            Nothing ->
+                Just questionUuid
+
+
 {-| The integrations a question may point at: not the ones deleted in this
 editor, which would be a dangling reference the moment it is published.
 -}
@@ -1419,46 +1458,6 @@ shownIntegrations : EditorContext -> KnowledgeModel.KnowledgeModel -> List Integ
 shownIntegrations editorContext km =
     List.filterNot (\integration -> EditorContext.isDeleted (Integration.getUuid integration) editorContext)
         (KnowledgeModel.getIntegrations km)
-
-
-{-| Every question that passes the test, under the chapter it belongs to, in
-the order the questionnaire asks them.
-
-The chapters are numbered as the questionnaire numbers them, and keep their
-number when the one above contributes nothing — the number names the chapter,
-not its position in this list. A chapter with nothing to offer is left out.
-
--}
-chapterQuestionOptions : Config msg -> EditorContext -> (Question -> Bool) -> List ( String, List ( String, String ) )
-chapterQuestionOptions config editorContext wanted =
-    let
-        named name untitled =
-            if String.isEmpty name then
-                untitled
-
-            else
-                name
-
-        group index ( chapter, questions ) =
-            case
-                questions
-                    |> List.filterNot (\question -> EditorContext.isDeleted (Question.getUuid question) editorContext)
-                    |> List.filter wanted
-                    |> List.map (\question -> ( Question.getUuid question, named (Question.getTitle question) (gettext "Untitled question" config.locale) ))
-            of
-                [] ->
-                    Nothing
-
-                found ->
-                    Just
-                        ( String.fromInt (index + 1) ++ ". " ++ named chapter.title (gettext "Untitled chapter" config.locale)
-                        , found
-                        )
-    in
-    KnowledgeModel.getAllNestedQuestionsByChapter editorContext.kmEditor.knowledgeModel
-        |> List.filterNot (\( chapter, _ ) -> EditorContext.isDeleted chapter.uuid editorContext)
-        |> List.indexedMap group
-        |> Maybe.values
 
 
 {-| What may be written in File Types. The examples are code, so they are set as
@@ -1537,9 +1536,6 @@ referenceForm config editorContext reference =
         uuid =
             Reference.getUuid reference
 
-        km =
-            editorContext.kmEditor.knowledgeModel
-
         change data =
             edit config editorContext uuid EditReferenceEvent data
 
@@ -1552,7 +1548,7 @@ referenceForm config editorContext reference =
                         , value = Maybe.withDefault "" data.resourcePageUuid
                         , options =
                             ( "", gettext "Choose a resource page" config.locale )
-                                :: List.map (\page -> ( page.uuid, page.title )) (KnowledgeModel.getAllResourcePages km)
+                                :: List.map (\page -> ( page.uuid, page.title )) (KnowledgeModel.getAllResourcePages editorContext.kmEditor.knowledgeModel)
                         , onInput = \value -> change (EditReferenceResourcePageEvent (setResourcePageUuid (toMaybe value) EditReferenceResourcePageEventData.init))
                         }
                     , annotationsField config editorContext uuid data.annotations (\value -> EditReferenceEvent (EditReferenceResourcePageEvent (setAnnotations value EditReferenceResourcePageEventData.init)))
@@ -1575,15 +1571,23 @@ referenceForm config editorContext reference =
                     ]
 
                 CrossReference data ->
-                    [ Widgets.select
+                    let
+                        invalidTarget =
+                            goneQuestion config editorContext data.targetUuid
+                    in
+                    [ Widgets.selectWithGroups
                         { id = fieldId uuid "targetQuestion"
                         , label = gettext "Target Question" config.locale
                         , value = data.targetUuid
-                        , options =
+                        , loose =
                             ( "", gettext "Choose a question" config.locale )
-                                :: List.map (\q -> ( Question.getUuid q, Question.getTitle q )) (KnowledgeModel.getAllQuestions km)
+                                :: Maybe.unwrap [] (\title -> [ ( data.targetUuid, title ) ]) invalidTarget
+                        , groups = QuestionOptions.chapterQuestionOptions config.locale editorContext (always True)
                         , onInput = \value -> change (EditReferenceCrossEvent (setTargetUuid value EditReferenceCrossEventData.init))
                         }
+                        |> Field.withWarning (Maybe.map (\_ -> gettext "This question has been deleted." config.locale) invalidTarget)
+                        |> goTo config editorContext (toMaybe data.targetUuid) (gettext "Go to target question" config.locale)
+                        |> Field.toHtml
                     , Widgets.string
                         { id = fieldId uuid "description"
                         , label = gettext "Description" config.locale
