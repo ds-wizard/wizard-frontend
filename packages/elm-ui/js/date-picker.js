@@ -31,7 +31,10 @@
 //                keyboard handling below applies. The calendar glyph stays as a
 //                glyph, which is what it was doing usefully.
 
-const flatpickr = require('flatpickr').default
+// The ES module's default export under webpack; the function itself in Node,
+// where the tests mount the element.
+const flatpickrModule = require('flatpickr')
+const flatpickr = flatpickrModule.default || flatpickrModule
 const { isAnimating, settled } = require('./settle')
 
 // The value the field carries is the machine-readable one, and it does not
@@ -81,6 +84,11 @@ function optionsFor(mode) {
         wrap: true,
         allowInput: true,
         animate: !reducedMotion(),
+        // The same picker on a phone. flatpickr would otherwise swap in the
+        // browser's native date input there and build no calendar, which
+        // leaves out the typing, the keyboard and the ARIA above, and leaves
+        // nothing for them to be set on.
+        disableMobile: true,
         // Appended to the body rather than to this element, so an overflow
         // container cannot clip it. It is repositioned while anything scrolls,
         // which is the cost of that choice.
@@ -140,6 +148,13 @@ function placeAgainOnceSettled(dialog, place) {
 // flatpickr shows, because the alternate one it makes copies nothing from the
 // first.
 const INPUT_ATTRIBUTES = { autocomplete: 'off' }
+
+// Whether flatpickr gave back a picker. When setting one up throws, flatpickr
+// reports the error and returns an empty array in its place, and everything
+// that would call the picker's methods on that array throws again.
+function isPicker(value) {
+    return Boolean(value) && !Array.isArray(value) && typeof value.setDate === 'function'
+}
 
 function placeholderFor(mode) {
     return (MODES[mode] || MODES.date).placeholder
@@ -227,7 +242,7 @@ function define() {
                 (mode === 'time' ? 'fa-clock' : 'fa-calendar-days') +
                 '"></i>'
 
-            this._instance = flatpickr(this, Object.assign(optionsFor(mode), {
+            const instance = flatpickr(this, Object.assign(optionsFor(mode), {
                 onReady: (dates, value, instance) => this._onReady(instance),
                 onOpen: () => this._onOpen(),
                 onClose: () => this._onClose(),
@@ -235,6 +250,16 @@ function define() {
                 errorHandler: (error) => this._onError(error)
             }))
 
+            // No picker: the field stays a plain text box rather than throwing
+            // on every render. What onReady was handed before the failure is
+            // half set up, so it is taken down rather than used.
+            if (!isPicker(instance)) {
+                this._dropBrokenInstance()
+                this._syncInput()
+                return
+            }
+
+            this._instance = instance
             this._instance.setDate(this._pickerValue, false)
             this._syncInput()
         }
@@ -245,14 +270,24 @@ function define() {
             this._hidePopover()
             this._unwatchScroll()
 
-            if (this._instance) {
-                this._instance.destroy()
-                this._instance = null
-            }
+            if (isPicker(this._instance)) this._instance.destroy()
+            this._instance = null
 
             this._input = null
             this._hostDialog = null
             this.innerHTML = ''
+        }
+
+        _dropBrokenInstance() {
+            const partial = this._instance
+            this._instance = null
+            if (!isPicker(partial)) return
+
+            try {
+                partial.destroy()
+            } catch (error) {
+                // Half built, and half taken down: the input is still ours.
+            }
         }
 
         // The input flatpickr shows. With an alternate format it is a second input
@@ -272,7 +307,14 @@ function define() {
             // listener put on the first goes nowhere.
             this._instance = instance
 
+            // No calendar was built — flatpickr's native mobile mode builds
+            // none — so there is nothing to label or listen on.
             const calendar = instance.calendarContainer
+            if (!calendar) {
+                this._syncInput()
+                return
+            }
+
             const id = (this.getAttribute('input-id') || 'ui-date-picker') + '-calendar'
 
             calendar.id = id
@@ -318,7 +360,7 @@ function define() {
             event.preventDefault()
             event.stopPropagation()
             instance.close()
-            if (instance.calendarContainer.contains(document.activeElement)) this._visibleInput.focus()
+            if (instance.calendarContainer && instance.calendarContainer.contains(document.activeElement)) this._visibleInput.focus()
             return true
         }
 
@@ -407,6 +449,7 @@ function define() {
             this._hostDialog = host === document.body ? null : host
 
             const calendar = this._instance.calendarContainer
+            if (!calendar) return
             if (calendar.parentNode !== host) host.appendChild(calendar)
 
             this._placement = calendarPlacement({
@@ -586,4 +629,4 @@ if (typeof customElements !== 'undefined' && typeof HTMLElement !== 'undefined')
     define()
 }
 
-module.exports = { INPUT_ATTRIBUTES, MODES, calendarHost, calendarOffset, calendarPlacement, optionsFor, placeAgainOnceSettled, placeholderFor, wordsFrom }
+module.exports = { INPUT_ATTRIBUTES, MODES, calendarHost, calendarOffset, calendarPlacement, isPicker, optionsFor, placeAgainOnceSettled, placeholderFor, wordsFrom }
