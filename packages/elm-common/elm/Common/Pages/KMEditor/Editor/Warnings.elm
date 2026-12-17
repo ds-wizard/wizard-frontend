@@ -55,6 +55,9 @@ type alias Config =
     { locale : Gettext.Locale
     , builtIns : List BuiltInIntegration
     , secrets : List String
+
+    -- Deleted, or under something deleted: a question that hangs under a
+    -- deleted answer is as gone as the answer, for whatever points at it.
     , isDeleted : String -> Bool
     }
 
@@ -148,7 +151,7 @@ question config km value =
                         List.concatMap (choice config) (KnowledgeModel.getQuestionChoices uuid km)
 
                 ItemSelectQuestion _ data ->
-                    if Maybe.unwrap True config.isDeleted data.listQuestionUuid then
+                    if Maybe.unwrap True (\listUuid -> Maybe.isNothing (KnowledgeModel.getQuestion listUuid km) || config.isDeleted listUuid) data.listQuestionUuid then
                         at "listQuestion" (gettext "No list question selected for item select question" config.locale)
 
                     else
@@ -160,7 +163,7 @@ question config km value =
     whenEmpty "title" (Question.getTitle value) uuid (gettext "Empty title for question" config.locale)
         ++ typeWarnings
         ++ List.concatMap (at "prefillSource") (Prefill.warnings config.locale km value)
-        ++ List.concatMap (reference config) (KnowledgeModel.getQuestionReferences uuid km)
+        ++ List.concatMap (reference config km) (KnowledgeModel.getQuestionReferences uuid km)
         ++ List.concatMap (expert config) (KnowledgeModel.getQuestionExperts uuid km)
 
 
@@ -175,8 +178,8 @@ choice config value =
     whenEmpty "label" value.label value.uuid (gettext "Empty label for choice" config.locale)
 
 
-reference : Config -> Reference -> List Warning
-reference config value =
+reference : Config -> KnowledgeModel -> Reference -> List Warning
+reference config km value =
     let
         uuid =
             Reference.getUuid value
@@ -199,8 +202,14 @@ reference config value =
             else
                 []
 
-        _ ->
-            []
+        CrossReference data ->
+            -- Not chosen yet is no warning, as it never was; a target that is
+            -- gone is one, because the form still shows it as chosen.
+            if not (String.isEmpty data.targetUuid) && (Maybe.isNothing (KnowledgeModel.getQuestion data.targetUuid km) || config.isDeleted data.targetUuid) then
+                warnField "targetQuestion" uuid (gettext "Deleted target question for question reference" config.locale)
+
+            else
+                []
 
 
 expert : Config -> Expert -> List Warning

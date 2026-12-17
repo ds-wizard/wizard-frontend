@@ -118,34 +118,101 @@ requestUrlWarnings requestUrl =
 
 warningsFor : List Event -> List Warnings.Warning
 warningsFor kmEvents =
-    let
-        editorContext =
-            EditorContext.init
-                { uuid = Uuid.fromUuidString "11111111-1111-4111-8111-111111111111"
-                , name = "Editor"
-                , description = ""
-                , id = "editor"
-                , language = "en"
-                , license = ""
-                , readme = ""
-                , version = Version.create 1 0 0
-                , knowledgeModel = emptyKm
-                , forkOfPackage = Nothing
-                , previousPackage = Nothing
-                , events = kmEvents
-                , state = Edited
-                , replies = Dict.empty
-                , workspaceUuid = Nothing
-                }
-                Nothing
-    in
     Warnings.compute
         { locale = Gettext.defaultLocale
         , builtIns = []
         , secrets = []
         , isDeleted = always False
         }
-        (EditorContext.getFilteredKM editorContext)
+        (EditorContext.getFilteredKM (editorContextFor kmEvents))
+
+
+{-| The warnings as the editor computes them, with what is deleted in it.
+-}
+editorWarningsFor : List Event -> List Warnings.Warning
+editorWarningsFor kmEvents =
+    (EditorContext.computeWarnings { locale = Gettext.defaultLocale, builtIns = [], secrets = [] } (editorContextFor kmEvents)).warnings
+
+
+editorContextFor : List Event -> EditorContext.EditorContext
+editorContextFor kmEvents =
+    EditorContext.init
+        { uuid = Uuid.fromUuidString "11111111-1111-4111-8111-111111111111"
+        , name = "Editor"
+        , description = ""
+        , id = "editor"
+        , language = "en"
+        , license = ""
+        , readme = ""
+        , version = Version.create 1 0 0
+        , knowledgeModel = emptyKm
+        , forkOfPackage = Nothing
+        , previousPackage = Nothing
+        , events = kmEvents
+        , state = Edited
+        , replies = Dict.empty
+        , workspaceUuid = Nothing
+        }
+        Nothing
+
+
+{-| A chapter with an options question whose answer has a list question as a
+follow-up, and, right in the chapter, an item select of that list with a
+reference to it.
+-}
+pointingAtFollowUpList : List Event
+pointingAtFollowUpList =
+    referenceTo (uuidOf "l")
+
+
+referenceTo : String -> List Event
+referenceTo targetUuid =
+    [ event (uuidOf "0") (uuidOf "c") (AddChapterEvent { title = "Chapter", text = Nothing, annotations = [] })
+    , event (uuidOf "c")
+        (uuidOf "q")
+        (AddQuestionEvent
+            (AddQuestionEventData.AddQuestionOptionsEvent
+                { title = "Question", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], annotations = [] }
+            )
+        )
+    , event (uuidOf "q") (uuidOf "a") (AddAnswerEvent { label = "Yes", advice = Nothing, metricMeasures = [], annotations = [] })
+    , event (uuidOf "a")
+        (uuidOf "l")
+        (AddQuestionEvent
+            (AddQuestionEventData.AddQuestionListEvent
+                { title = "List", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], annotations = [] }
+            )
+        )
+    , event (uuidOf "l")
+        (uuidOf "v")
+        (AddQuestionEvent
+            (AddQuestionEventData.AddQuestionOptionsEvent
+                { title = "Item", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], annotations = [] }
+            )
+        )
+    , event (uuidOf "v") (uuidOf "b") (AddAnswerEvent { label = "Yes", advice = Nothing, metricMeasures = [], annotations = [] })
+    , event (uuidOf "c")
+        (uuidOf "s")
+        (AddQuestionEvent
+            (AddQuestionEventData.AddQuestionItemSelectEvent
+                { title = "Select", text = Nothing, requiredPhaseUuid = Nothing, prefill = Nothing, tagUuids = [], listQuestionUuid = Just (uuidOf "l"), annotations = [] }
+            )
+        )
+    , event (uuidOf "s")
+        (uuidOf "r")
+        (AddReferenceEvent
+            (AddReferenceEventData.AddReferenceCrossEvent { targetUuid = targetUuid, description = "", annotations = [] })
+        )
+    ]
+
+
+{-| What the editor warns about the item select and its reference.
+-}
+pointerWarnings : List Event -> List ( String, Maybe String )
+pointerWarnings kmEvents =
+    editorWarningsFor kmEvents
+        |> List.filter (\warning -> List.member warning.editorUuid [ uuidOf "s", uuidOf "r" ])
+        |> List.map (\warning -> ( warning.editorUuid, warning.field ))
 
 
 {-| The field named by the warning about this entity.
@@ -185,6 +252,18 @@ suite =
                         |> Expect.equalLists []
             , test "and there is one for each thing wrong, and no more" <|
                 \_ -> Expect.equal 5 (List.length warnings)
+            ]
+        , describe "a question pointed at"
+            [ test "is no warning while it is there" <|
+                \_ -> Expect.equalLists [] (pointerWarnings pointingAtFollowUpList)
+            , test "is one for the item select and for the reference once the answer it hangs under is deleted" <|
+                \_ ->
+                    pointerWarnings (pointingAtFollowUpList ++ [ event (uuidOf "q") (uuidOf "a") DeleteAnswerEvent ])
+                        |> Expect.equalLists [ ( uuidOf "s", Just "listQuestion" ), ( uuidOf "r", Just "targetQuestion" ) ]
+            , test "is one when it is not in the knowledge model at all" <|
+                \_ ->
+                    pointerWarnings (referenceTo "missing")
+                        |> Expect.equalLists [ ( uuidOf "r", Just "targetQuestion" ) ]
             ]
         , describe "an integration's request URL"
             [ test "with {{ q }} is fine" <|

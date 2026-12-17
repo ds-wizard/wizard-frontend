@@ -18,6 +18,7 @@ module Common.Pages.KMEditor.Editor.EditorContext exposing
     , isAdded
     , isAddedAndDeleted
     , isDeleted
+    , isDeletedOrUnderDeleted
     , isEdited
     , isEmptyIntegrationEditor
     , isNodeOpen
@@ -151,7 +152,7 @@ computeWarnings config editorContext =
                 { locale = config.locale
                 , builtIns = config.builtIns
                 , secrets = config.secrets
-                , isDeleted = \uuid -> isDeleted uuid editorContext
+                , isDeleted = \uuid -> isDeletedOrUnderDeleted uuid editorContext
                 }
                 (getFilteredKM editorContext)
     }
@@ -586,6 +587,23 @@ setDeleted uuid editorContext =
 isDeleted : String -> EditorContext -> Bool
 isDeleted uuid editorContext =
     List.member uuid editorContext.deletedUuids
+
+
+{-| Deleted itself, or sitting under something deleted: the follow-up of a
+deleted answer, the item question of a deleted list, anything in a deleted
+chapter. A delete only marks the entity it names, so whatever hangs under it is
+found by walking up.
+-}
+isDeletedOrUnderDeleted : String -> EditorContext -> Bool
+isDeletedOrUnderDeleted uuid editorContext =
+    if String.isEmpty uuid then
+        False
+
+    else if isDeleted uuid editorContext then
+        True
+
+    else
+        isDeletedOrUnderDeleted (getParentUuid uuid editorContext) editorContext
 
 
 setAdded : String -> EditorContext -> EditorContext
